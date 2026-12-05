@@ -1578,5 +1578,15 @@
  "Звук увімкнено": "Sound on",
  "Звук вимкнено": "Sound off",
  "До останнього повідомлення": "To the latest message",
- "Нові повідомлення": "New messages"
+ "Нові повідомлення": "New messages",
+ "До кореня архіву": "To the archive root",
+ "На самий верх": "To the very top",
+ "Сховати з загальної видачі": "Hide from the general feed",
+ "Повернути в загальну видачу": "Return to the general feed",
+ "Сховано авторів: {0}": "Hidden artists: {0}",
+ "показати всіх": "show all",
+ "у кошику": "in the trash",
+ "з черги «На перевірку»": "from the review queue",
+ "відкрити": "open",
+ "хід видно у вкладці «Запуск»": "progress is shown in «Run»"
 }

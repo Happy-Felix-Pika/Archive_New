@@ -100,6 +100,74 @@ def patch_payload(entry_id: int, **values):
         db.close()
 
 
+_FILE_KEYS = ("file_id", "download_id", "download_id_a", "download_id_b", "new_file_id", "kept_file_id")
+MAX_PREVIEWS = 6
+
+
+def _preview_refs(payload: dict) -> list:
+    """Які картинки стосуються запису: файли архіву, речі в кошику, черга «На перевірку».
+    Шукаємо за знайомими ключами по всьому payload — дії бувають різні."""
+    refs, seen = [], set()
+
+    def add(kind, val):
+        k = (kind, val)
+        if val in (None, "") or k in seen:
+            return
+        seen.add(k)
+        refs.append({"kind": kind, "id": val})
+
+    def walk(o, parent_key=None):
+        if isinstance(o, dict):
+            if parent_key == "pending" and isinstance(o.get("id"), int):
+                add("pending", o["id"])
+            for k, v in o.items():
+                if k in _FILE_KEYS and isinstance(v, int):
+                    add("file", v)
+                elif k == "trash_id" and isinstance(v, int):
+                    add("trash", v)
+                elif k == "path" and isinstance(v, str) and "." in v.rsplit("/", 1)[-1]:
+                    add("path", v)
+                elif isinstance(v, (dict, list)):
+                    walk(v, k)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, parent_key)
+
+    walk(payload or {})
+    # відхилене з черги «На перевірку» лежить у теці для відміни — теж покажемо
+    if isinstance((payload or {}).get("kept"), str):
+        add("kept", 1)
+    return refs
+
+
+def _resolve_previews(entries_refs: list, db) -> None:
+    """Шляхи → id файлів (одним запитом); лишаємо не більше MAX_PREVIEWS на запис."""
+    paths = sorted({r["id"] for refs in entries_refs for r in refs if r["kind"] == "path"})
+    by_path = {}
+    if paths:
+        with db.cursor() as cur:
+            cur.execute(f"""SELECT id, rel_path FROM files WHERE storage_id='default'
+                            AND path_hash IN ({",".join(["MD5(%s)"] * len(paths))})""", paths)
+            by_path = {r["rel_path"]: r["id"] for r in cur.fetchall()}
+    for refs in entries_refs:
+        out = []
+        for r in refs:
+            if r["kind"] == "path":
+                if r["id"] in by_path:
+                    out.append({"kind": "file", "id": by_path[r["id"]]})
+            elif r["kind"] != "kept":
+                out.append(r)
+            else:
+                out.append({"kind": "kept", "id": None})
+        # файл міг бути й за id, і за шляхом — без повторів
+        uniq, seen = [], set()
+        for r in out:
+            if (r["kind"], r["id"]) not in seen:
+                seen.add((r["kind"], r["id"]))
+                uniq.append(r)
+        refs[:] = uniq[:MAX_PREVIEWS]
+
+
 def list_entries(limit=100, offset=0, user_id=None, only_active=False):
     db = _connect()
     try:
@@ -119,10 +187,23 @@ def list_entries(limit=100, offset=0, user_id=None, only_active=False):
             total = int(cur.fetchone()["n"])
             cur.execute(sql + " ORDER BY m.id DESC LIMIT %s OFFSET %s", args + [int(limit), int(offset)])
             rows = cur.fetchall()
+        all_refs = []
+        for r in rows:
+            try:
+                all_refs.append(_preview_refs(json.loads(r["payload"] or "{}")))
+            except (ValueError, TypeError):
+                all_refs.append([])
+        try:
+            _resolve_previews(all_refs, db)
+        except Exception:
+            all_refs = [[x for x in refs if x["kind"] != "path"][:MAX_PREVIEWS] for refs in all_refs]
     finally:
         db.close()
     out = []
-    for r in rows:
+    for r, refs in zip(rows, all_refs):
+        for p in refs:
+            if p["kind"] == "kept":
+                p["id"] = r["id"]               # картинку віддає /api/modlog/<id>/kept
         out.append({
             "id": r["id"], "user_id": r["user_id"],
             "user": r["display_name"] or r["email"] or f"#{r['user_id']}",
@@ -132,6 +213,7 @@ def list_entries(limit=100, offset=0, user_id=None, only_active=False):
             "undone_at": r["undone_at"].isoformat() if r["undone_at"] else None,
             "undone_by": r["undone_by_name"],
             "undo_error": r["undo_error"],
+            "previews": refs,
         })
     return out, total
 
