@@ -627,3 +627,13 @@ span.reg-code[onclick]{cursor:pointer}
   animation:chatPopIn .25s ease-out}
 @keyframes chatPopIn{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
 .chat-jump{position:absolute;right:14px;bottom:22px;z-index:3;border-radius:16px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.modlog-previews{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.modlog-previews img{width:64px;height:64px;object-fit:cover;border-radius:6px;background:var(--surface2);display:block}
+.modlog-previews a:hover img{outline:2px solid var(--accent)}
+.to-top-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:250;border-radius:18px;padding:6px 14px;font-size:16px;
+  box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+.to-top-btn.show{opacity:1;pointer-events:auto}
+.artist-opt.is-hidden>span:first-child{text-decoration:line-through;opacity:.5}
+.artist-hide-btn{opacity:.25;cursor:pointer;font-size:12px;padding:0 2px}
+.artist-opt:hover .artist-hide-btn{opacity:.7}
+.artist-opt.is-hidden .artist-hide-btn{opacity:1}

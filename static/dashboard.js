@@ -1420,6 +1420,32 @@ function galSetFilter(f) {
 
 let _galArtists = [];
 let _galSelectedArtistId = '';
+// Сховані автори — не потрапляють у загальну видачу «Артів» (пам'ятаємо в браузері)
+let _galHideArtists = new Set();
+try { _galHideArtists = new Set(JSON.parse(localStorage.getItem('galHideArtists') || '[]').map(String)); } catch {}
+
+function galToggleHideArtist(id) {
+  id = String(id);
+  _galHideArtists.has(id) ? _galHideArtists.delete(id) : _galHideArtists.add(id);
+  try { localStorage.setItem('galHideArtists', JSON.stringify([..._galHideArtists])); } catch {}
+  galRenderArtistList(document.getElementById('gal-artist-search')?.value || '');
+  _galRenderArtistLabel();
+  if (_galSource === 'local' && !_galSelectedArtistId) galleryInit();
+}
+
+function galShowAllArtists() {
+  _galHideArtists.clear();
+  try { localStorage.removeItem('galHideArtists'); } catch {}
+  galRenderArtistList('');
+  _galRenderArtistLabel();
+  if (_galSource === 'local') galleryInit();
+}
+
+function _galRenderArtistLabel() {
+  const lbl = document.getElementById('gal-artist-label');
+  if (!lbl || _galSelectedArtistId) return;
+  lbl.textContent = t('gal.allartists') + (_galHideArtists.size ? ` · 🚫${_galHideArtists.size}` : '');
+}
 
 async function galLoadArtists(filter) {
   const f = filter || _galFilter || 'all';
@@ -1456,6 +1482,7 @@ async function galLoadArtists(filter) {
       galSelectArtist('', t('gal.allartists.plain'));
     }
     galRenderArtistList('');
+    _galRenderArtistLabel();
   } catch {}
 }
 
@@ -1468,17 +1495,25 @@ function galRenderArtistList(search) {
   const totalFiles = _galArtists.reduce((s,a)=>s+a.total_files,0);
   const favs = _galArtists.filter(a => a.is_fav);
   const favFiles = favs.reduce((s,a)=>s+a.total_files,0);
-  list.innerHTML = `<div class="artist-opt ${_galSelectedArtistId===''?'active':''}" data-artist-id="" data-artist-label="${esc(t('gal.allartists.plain'))}">
+  const hiddenBar = _galHideArtists.size && _galSource === 'local'
+    ? `<div class="artist-opt" style="color:var(--red)" onclick="event.stopPropagation();galShowAllArtists()">
+         <span>🚫 Сховано авторів: ${_galHideArtists.size}</span><span style="font-size:11px">показати всіх</span></div>` : '';
+  list.innerHTML = hiddenBar + `<div class="artist-opt ${_galSelectedArtistId===''?'active':''}" data-artist-id="" data-artist-label="${esc(t('gal.allartists.plain'))}">
     <span>${t('gal.allartists.plain')}</span><span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(totalFiles)}</span>
   </div>` + (favs.length ? `<div class="artist-opt fav-all ${_galSelectedArtistId==='fav'?'active':''}" data-artist-id="fav" data-artist-label="♥ Улюблені автори">
     <span>♥ Улюблені автори <span class="muted">(${favs.length})</span></span><span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(favFiles)}</span>
   </div>` : '') + filtered.map(a => `
-    <div class="artist-opt ${String(_galSelectedArtistId)===String(a.id)?'active':''}${a.is_fav ? ' is-fav' : ''}" data-artist-id="${a.id}" data-artist-label="${esc(a.artist_name)}">
+    <div class="artist-opt ${String(_galSelectedArtistId)===String(a.id)?'active':''}${a.is_fav ? ' is-fav' : ''}${_galHideArtists.has(String(a.id)) ? ' is-hidden' : ''}" data-artist-id="${a.id}" data-artist-label="${esc(a.artist_name)}">
       <span>${favArtistHeart(a.is_fav, `data-fav-artist="${a.id}"`)} ${esc(a.artist_name)}</span>
-      <span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(a.total_files)}</span>
+      <span style="display:flex;align-items:center;gap:6px">
+        <span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(a.total_files)}</span>
+        ${_galSource === 'local' ? `<span class="artist-hide-btn" data-hide-artist="${a.id}" title="${_galHideArtists.has(String(a.id)) ? 'Повернути в загальну видачу' : 'Сховати з загальної видачі'}">🚫</span>` : ''}
+      </span>
     </div>`).join('');
 }
 document.getElementById('gal-artist-list')?.addEventListener('click', e => {
+  const hide = e.target.closest('[data-hide-artist]');
+  if (hide) { e.stopPropagation(); galToggleHideArtist(hide.dataset.hideArtist); return; }
   const heart = e.target.closest('[data-fav-artist]');
   if (heart) {
     e.stopPropagation();
@@ -1492,6 +1527,7 @@ document.getElementById('gal-artist-list')?.addEventListener('click', e => {
 function galSelectArtist(id, label) {
   _galSelectedArtistId = String(id);
   document.getElementById('gal-artist-label').textContent = id === 'fav' ? label : (id ? `👤 ${label}` : t('gal.allartists'));
+  if (!id) _galRenderArtistLabel();
   document.getElementById('gal-artist-picker').style.display = 'none';
   galRenderArtistList('');
   galSelectPool('', false);  // скидаємо пул — список пулів залежить від автора
@@ -2116,6 +2152,7 @@ async function galleryInit() {
   if (_galFavOnly) params.set('favorites', '1');
   _galTagIds.forEach(id => params.append('tag_id', id));
   _galHideTagIds.forEach(id => params.append('hide_tag_id', id));
+  if (!_galArtistId) _galHideArtists.forEach(id => params.append('hide_artist_id', id));
   galRenderActiveTagsHint();
   try {
     const r = await fetch(`${API}/api/gallery/ids?${params}`).then(r => r.json());
@@ -4238,6 +4275,7 @@ async function modlogLoad(offset = 0) {
       <div class="modlog-main">
         <div class="modlog-what"><b>${esc(e.user)}</b> · ${esc(e.label)}</div>
         <div class="modlog-detail">${esc(e.summary || '')}</div>
+        ${_modlogPreviews(e.previews)}
         ${e.undone_at ? `<div class="modlog-detail" style="color:var(--green)">↩ відмінено ${fmtDate(e.undone_at)}${e.undone_by ? ' · ' + esc(e.undone_by) : ''}</div>` : ''}
         ${e.undo_error && !e.undone_at ? `<div class="modlog-detail" style="color:var(--red)">✗ ${esc(e.undo_error)}</div>` : ''}
       </div>
@@ -4253,6 +4291,20 @@ async function modlogLoad(offset = 0) {
   } else {
     box.innerHTML = (rows || '<div class="muted">Модератори ще нічого не робили.</div>') + (more ? `<div id="modlog-more">${more}</div>` : '');
   }
+}
+
+// Мініатюри файлів, яких стосувалась дія (картинка зникла — просто ховаємо)
+function _modlogPreviews(list) {
+  if (!list?.length) return '';
+  const src = p => p.kind === 'file' ? [`${API}/api/gallery/thumb/${p.id}`, `${API}/api/gallery/stream/${p.id}`]
+    : p.kind === 'trash' ? [`${API}/api/trash/${p.id}/thumb`, `${API}/api/trash/${p.id}/file`]
+    : p.kind === 'pending' ? [`${API}/api/pending/${p.id}/thumb/new`, `${API}/api/pending/${p.id}/file/new`]
+    : p.kind === 'kept' ? [`${API}/api/modlog/${p.id}/kept`, `${API}/api/modlog/${p.id}/kept`] : [null, null];
+  return `<div class="modlog-previews">${list.map(p => {
+    const [th, full] = src(p);
+    return th ? `<a href="${full}" target="_blank" rel="noopener" title="${p.kind === 'trash' ? 'у кошику' : p.kind === 'pending' ? 'з черги «На перевірку»' : 'відкрити'}">
+      <img src="${th}" loading="lazy" alt="" onerror="this.parentElement.remove()"></a>` : '';
+  }).join('')}</div>`;
 }
 
 async function modlogUndo(id) {
@@ -5145,14 +5197,11 @@ function liveDownloadArtistFromViewer() {
   liveShowArtistPicker(names, r.source);
 }
 
+// Качаємо автора з картки — НЕ чіпаючи пошук: раніше нік підставлявся в
+// поле тегів / «автор» і в _liveCurrentArtistName, через що пошук і
+// закладки після цього були вже «по автору», а не те, що ти шукав.
 function liveDownloadArtistByName(name, source) {
-  if (source === 'inkbunny') {
-    liveSetField('artist', name);
-  } else {
-    liveSetField('tags', name);
-  }
-  _liveCurrentArtistName = name;
-  liveDownloadArtist();
+  liveDownloadArtist(name);
 }
 
 function liveShowArtistPicker(names, source) {
@@ -5184,8 +5233,8 @@ function liveGetCurrentArtist() {
   return _liveCurrentArtistName || '';
 }
 
-async function liveDownloadArtist() {
-  const artist = liveGetCurrentArtist();
+async function liveDownloadArtist(name) {
+  const artist = (typeof name === 'string' && name) ? name : liveGetCurrentArtist();
   if (!artist) return;
 
   // Перевіряємо, чи цей нік уже відомий у бібліотеці (можливий дубль-акаунт)
@@ -5287,9 +5336,8 @@ async function _liveRunArtist(artist) {
       body: JSON.stringify({ artist })
     });
     if (r.ok) {
-      toast(t('toast.archiverstarted'), 'ok');
-      showPage('runner');
-      document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page==='runner'));
+      // лишаємось на місці (результати, позиція, закладки), хід — у «Запуску» й угорі
+      toast(`${t('toast.archiverstarted')} — хід видно у вкладці «Запуск»`, 'ok');
     } else {
       const d = await r.json();
       toast(d.error || t('toast.starterr'), 'err');
@@ -5366,7 +5414,12 @@ function catalogThumbFailed(img) {
 }
 
 async function catalogLoad(path = '') {
-  if ((path || '') !== _catalogPath) _catalogSelected.clear();
+  if ((path || '') !== _catalogPath) {
+    _catalogSelected.clear();
+    // пошук стосувався попередньої теки — у новій починаємо з чистого
+    const qi = document.getElementById('catalog-search');
+    if (qi) qi.value = '';
+  }
   _catalogPath = path || '';
   const sfb = document.getElementById('catalog-share-folder');
   if (sfb) sfb.style.display = (_catalogSource === 'local' && _catalogPath && canModerate()) ? '' : 'none';
@@ -7315,3 +7368,24 @@ async function sharesShowMine() {
         <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="shareRevoke(${s.id})">✕</button>
       </div>`).join('') : '<div class="muted" style="padding:16px 0;text-align:center">Ще немає посилань</div>'}`);
 }
+
+
+// ── Кнопка «на самий верх сторінки» (довгі списки в Каталозі, Артах-плитках…) ──
+(function () {
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-primary to-top-btn';
+  btn.title = 'На самий верх';
+  btn.textContent = '⇧';
+  btn.onclick = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.querySelector('.main, main, .content')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+  document.addEventListener('DOMContentLoaded', () => document.body.appendChild(btn));
+  if (document.readyState !== 'loading') document.body.appendChild(btn);
+  const onScroll = () => {
+    const sc = Math.max(window.scrollY, document.querySelector('.main, main, .content')?.scrollTop || 0);
+    btn.classList.toggle('show', sc > 600);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+})();

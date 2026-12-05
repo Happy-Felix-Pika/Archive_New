@@ -379,7 +379,31 @@ def api_gallery_ids():
     tag_ids      = flask_request.args.getlist("tag_id")       # показати тільки ці
     hide_tag_ids = flask_request.args.getlist("hide_tag_id")  # виключити ці
     favorites_only = flask_request.args.get("favorites", "") == "1"
-    return _gallery_ids_query(f, artist_id, subfolder, tag_ids, hide_tag_ids, favorites_only, current_user_id())
+    resp = _gallery_ids_query(f, artist_id, subfolder, tag_ids, hide_tag_ids, favorites_only, current_user_id())
+    hide_artists = [int(a) for a in flask_request.args.getlist("hide_artist_id") if str(a).isdigit()]
+    if hide_artists and not artist_id:
+        resp = _without_artists(resp, hide_artists)
+    return resp
+
+
+def _without_artists(resp, artist_ids):
+    """«Сховати автора»: прибрати з загального списку файли цих авторів."""
+    try:
+        data = resp.get_json() if hasattr(resp, "get_json") else None
+        if not data or "ids" not in data:
+            return resp
+        db = get_db()
+        try:
+            hidden = set(_col(db, f"""SELECT file_id FROM furry_posts
+                                      WHERE artist_id IN ({",".join(["%s"] * len(artist_ids))})""", artist_ids))
+        finally:
+            db.close()
+        if hidden:
+            data["ids"] = [i for i in data["ids"] if i not in hidden]
+        return jsonify(data)
+    except Exception as e:
+        print(f"  ⚠ Галерея: не вдалося сховати авторів ({e})")
+        return resp
 
 
 @bp.route("/api/gallery/meta/<int:download_id>")

@@ -121,6 +121,30 @@ def api_modlog_list():
     return jsonify({"items": items, "total": total, "moderators": mods})
 
 
+@bp.route("/api/modlog/<int:entry_id>/kept")
+@admin_required
+def api_modlog_kept(entry_id):
+    """Картинка, відхилена з черги «На перевірку» (лежить у теці для відміни)."""
+    import json
+    import mimetypes
+    import os
+    from flask import send_file
+    db = get_db()
+    row = q(db, "SELECT payload FROM mod_actions WHERE id=%s", (entry_id,))
+    db.close()
+    try:
+        kept = json.loads((row or {}).get("payload") or "{}").get("kept")
+    except ValueError:
+        kept = None
+    # лише з теки відміни черги (…/_undo/…) — не довільний шлях із бази
+    if not kept or not isinstance(kept, str) or os.path.basename(os.path.dirname(kept)) != "_undo":
+        return jsonify({"error": "not found"}), 404
+    if not os.path.isfile(kept):
+        return jsonify({"error": "not found"}), 404
+    return send_file(kept, mimetype=mimetypes.guess_type(kept)[0] or "application/octet-stream",
+                     conditional=True, max_age=3600)
+
+
 @bp.route("/api/modlog/<int:entry_id>/undo", methods=["POST"])
 @admin_required
 def api_modlog_undo(entry_id):
