@@ -5,7 +5,8 @@
 ------
 • Діє на теки ВЕРХНЬОГО рівня (теки авторів «@нік» і звичайні). Підтеки
   (пули, «Commissions/…») — так само, як їхня коренева тека.
-• Адмін і модератори бачать усе.
+• Адмін бачить усе. Модератор — за правилами й винятками, але якщо жодне
+  правило не підійшло, теку йому видно.
 • Для решти: спершу ручні винятки (🔑 на теці: «завжди показувати» /
   «завжди ховати» конкретній людині), далі правила згори вниз — спрацьовує
   перше, що підійшло (показати / сховати). Нічого не підійшло — сховано.
@@ -366,7 +367,10 @@ def load_rules(db=None) -> list:
 
 
 def evaluate(viewer: dict, rules: list | None = None) -> dict:
-    """{тека: (видно?, причина)}."""
+    """{тека: (видно?, причина)}. Модератору, якщо жодне правило не підійшло,
+    тека видна (він довірений), звичайному користувачу — схована."""
+    default = (True, "модератор: жодне правило не підійшло — видно") if viewer.get("role") == "moderator" \
+        else (False, "жодне правило не підійшло")
     rules = [r for r in (rules if rules is not None else load_rules()) if r["enabled"]]
     out = {}
     for name, f in facts().items():
@@ -382,7 +386,7 @@ def evaluate(viewer: dict, rules: list | None = None) -> dict:
                     break
             except Exception as e:
                 print(f"  ⚠ Правило доступу «{r.get('name')}»: {e}")
-        out[name] = hit or (False, "жодне правило не підійшло")
+        out[name] = hit or default
     return out
 
 
@@ -422,12 +426,14 @@ def bootstrap():
 
 
 def _privileged(uid) -> bool:
+    """Лише адмін бачить усе без правил. Модератор підкоряється правилам
+    (і ручним виняткам), але за замовчуванням бачить теку."""
     db = get_db()
     try:
         u = q(db, "SELECT is_admin, role FROM users WHERE id=%s", (uid,))
     finally:
         db.close()
-    return bool(u) and (bool(u.get("is_admin")) or u.get("role") in ("admin", "moderator"))
+    return bool(u) and (bool(u.get("is_admin")) or u.get("role") == "admin")
 
 
 def hidden_for_user(uid) -> set:
@@ -471,7 +477,7 @@ def preview_rule(cond) -> list:
 
 def view_as_user(uid) -> list:
     if _privileged(uid):
-        return [{"folder": n, "visible": True, "reason": "адмін / модератор бачить усе"} for n in top_folders()]
+        return [{"folder": n, "visible": True, "reason": "адмін бачить усе"} for n in top_folders()]
     res = evaluate(_viewer_user(int(uid)))
     return [{"folder": n, "visible": vis, "reason": why} for n, (vis, why) in res.items()]
 
