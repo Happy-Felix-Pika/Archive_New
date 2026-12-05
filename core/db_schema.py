@@ -14,6 +14,16 @@ from core.db import get_db
 # ── Migrate / ensure tables exist ─────────────────────────────────────────
 
 ENSURE_TABLES_SQL = [
+    # ★ Улюблені теки — будь-яка тека (зокрема пули), свого архіву чи підключеного
+    """CREATE TABLE IF NOT EXISTS user_fav_folders (
+        user_id     INT NOT NULL,
+        source      VARCHAR(64) NOT NULL,
+        rel_path    VARCHAR(1024) NOT NULL,
+        path_hash   CHAR(32) NOT NULL,
+        label       VARCHAR(255) NULL,
+        created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, source, path_hash)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
     # Публічні посилання «поділитися»: файл або тека, відкриваються без входу
     """CREATE TABLE IF NOT EXISTS share_links (
         id          BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -300,7 +310,10 @@ def ensure_tables():
                     except Exception as e:
                         failed.append(sql); last_err = e
                 if len(failed) == len(pending):
-                    raise last_err
+                    # таблиця, яку не створити, не повинна зупиняти все інше
+                    # (міграції нижче, решту таблиць) — кажемо й ідемо далі
+                    print(f"  ⚠ Не вдалося створити {len(failed)} табл.: {last_err}")
+                    break
                 pending = failed
             # share_links.pool_id — посилання на цілий пул (таблиця вже могла бути без нього)
             cur.execute("""SELECT COUNT(*) AS c FROM information_schema.COLUMNS
