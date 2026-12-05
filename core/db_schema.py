@@ -98,6 +98,45 @@ ENSURE_TABLES_SQL = [
         FOREIGN KEY (key_id) REFERENCES external_access_keys(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
 
+    # Правила доступу (core/access.py): групи людей, правила згори вниз,
+    # ручні винятки «показати/сховати теку конкретній людині».
+    """CREATE TABLE IF NOT EXISTS access_groups (
+        id         INT AUTO_INCREMENT PRIMARY KEY,
+        name       VARCHAR(120) NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+
+    """CREATE TABLE IF NOT EXISTS access_group_members (
+        group_id INT NOT NULL,
+        user_id  INT NOT NULL,
+        PRIMARY KEY (group_id, user_id),
+        INDEX idx_user (user_id),
+        FOREIGN KEY (group_id) REFERENCES access_groups(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+
+    """CREATE TABLE IF NOT EXISTS access_rules (
+        id         INT AUTO_INCREMENT PRIMARY KEY,
+        position   INT NOT NULL DEFAULT 0,
+        name       VARCHAR(200),
+        action     ENUM('show','hide') NOT NULL DEFAULT 'show',
+        cond_json  TEXT,
+        enabled    TINYINT(1) DEFAULT 1,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+
+    """CREATE TABLE IF NOT EXISTS access_overrides (
+        folder_name VARCHAR(255) NOT NULL,
+        user_id     INT NOT NULL,
+        mode        ENUM('show','hide') NOT NULL,
+        PRIMARY KEY (folder_name, user_id),
+        INDEX idx_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+
+    """CREATE TABLE IF NOT EXISTS access_meta (
+        k VARCHAR(64) PRIMARY KEY,
+        v TEXT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+
     """CREATE TABLE IF NOT EXISTS catalog_folder_hidden (
         folder_name VARCHAR(255) NOT NULL,
         user_id     INT NOT NULL,

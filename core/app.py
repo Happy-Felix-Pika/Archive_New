@@ -56,7 +56,7 @@ _PUBLIC_PATHS = {
 # ЯДРО: універсальний файловий архів. Нічого про авторів, зовнішні
 # джерела чи дублікати тут немає — усе це застосунки в apps/installed/.
 BLUEPRINT_MODULES = [
-    "apps", "auth_api", "catalog", "federation", "files", "gallery",
+    "access", "apps", "auth_api", "catalog", "federation", "files", "gallery",
     "jobs", "settings_api", "shares", "stats", "tags", "trash", "upload", "users", "version", "password",
 ]
 

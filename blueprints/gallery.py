@@ -380,10 +380,65 @@ def api_gallery_ids():
     hide_tag_ids = flask_request.args.getlist("hide_tag_id")  # виключити ці
     favorites_only = flask_request.args.get("favorites", "") == "1"
     resp = _gallery_ids_query(f, artist_id, subfolder, tag_ids, hide_tag_ids, favorites_only, current_user_id())
+    hidden = _viewer_hidden()
+    if hidden:
+        resp = _without_hidden_folders(resp, hidden)
     hide_artists = [int(a) for a in flask_request.args.getlist("hide_artist_id") if str(a).isdigit()]
     if hide_artists and not artist_id:
         resp = _without_artists(resp, hide_artists)
     return resp
+
+
+def _viewer_hidden() -> set:
+    """Теки, які поточний користувач не бачить (правила доступу). Адмін/модератор — порожньо."""
+    uid = current_user_id()
+    if not uid:
+        return set()
+    try:
+        from core.access import hidden_for_user
+        return hidden_for_user(uid)
+    except Exception as e:
+        print(f"  ⚠ Правила доступу: {e}")
+        return set()
+
+
+def _viewer_visible() -> set | None:
+    """Теки, які поточний користувач бачить; None — без обмежень (адмін, модератор)."""
+    hidden = _viewer_hidden()
+    if not hidden:
+        return None
+    from core.access import top_folders
+    return {n for n in top_folders() if n not in hidden}
+
+
+def _file_hidden(rel_path: str) -> bool:
+    rel = rel_path or ""
+    return "/" in rel and rel.split("/", 1)[0] in _viewer_hidden()
+
+
+def _without_hidden_folders(resp, hidden: set):
+    """Прибрати файли з тек, яких людина не бачить. Рахуємо з меншого боку:
+    якщо видимих тек мало (новачок) — лишаємо лише їхні файли."""
+    try:
+        data = resp.get_json() if hasattr(resp, "get_json") else None
+        if not data or "ids" not in data:
+            return resp
+        from core.access import top_folders
+        visible = [n for n in top_folders() if n not in hidden]
+        if len(visible) <= len(hidden):
+            keep = set(_folder_ids("_root"))
+            for n in visible:
+                keep |= _folder_ids(n)
+            data["ids"] = [i for i in data["ids"] if i in keep]
+        else:
+            drop = set()
+            for n in hidden:
+                drop |= _folder_ids(n)
+            data["ids"] = [i for i in data["ids"] if i not in drop]
+        return jsonify(data)
+    except Exception as e:
+        print(f"  ⚠ Галерея: не вдалося застосувати правила доступу ({e})")
+        return jsonify({"ids": []})
 
 
 def _without_artists(resp, artist_ids):
@@ -427,7 +482,7 @@ def api_gallery_meta(download_id):
             WHERE f.id = %s
         """, (user_id, download_id))
         from core.storage_api import is_service_path
-        if not row or not row["filename"] or is_service_path(row["rel_path"]):
+        if not row or not row["filename"] or is_service_path(row["rel_path"]) or _file_hidden(row["rel_path"]):
             db.close()
             return jsonify({"error": "not found"}), 404
         tags = qq(db, """
@@ -474,7 +529,7 @@ def api_gallery_stream(download_id):
         row = get_file(download_id, db)
         db.close()
         from core.storage_api import is_service_path
-        if not row or not row["name"] or is_service_path(row["rel_path"]):
+        if not row or not row["name"] or is_service_path(row["rel_path"]) or _file_hidden(row["rel_path"]):
             return jsonify({"error": "not found"}), 404
 
         mime = mimetypes.guess_type(row["name"])[0] or "application/octet-stream"
@@ -495,7 +550,7 @@ def api_gallery_thumb(download_id):
     row = get_file(download_id, db)
     db.close()
     from core.storage_api import is_service_path
-    if not row or is_service_path(row["rel_path"]):
+    if not row or is_service_path(row["rel_path"]) or _file_hidden(row["rel_path"]):
         return jsonify({"error": "not found"}), 404
     resp = api_catalog_thumb(rel_path=row["rel_path"])
     return resp

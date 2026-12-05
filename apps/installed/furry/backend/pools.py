@@ -29,7 +29,7 @@ def all_pools(db, hidden_folders=None, artist_id=None) -> list:
     if hidden_folders:
         where.append(f"a.folder_name NOT IN ({','.join(['%s'] * len(hidden_folders))})")
         args.extend(hidden_folders)
-    return qq(db, f"""SELECT p.name, p.artist_id, a.artist_name, p.source, p.cnt
+    return qq(db, f"""SELECT p.name, p.artist_id, a.artist_name, p.source, p.cnt, a.folder_name
                       FROM furry_pools p JOIN artists a ON a.id = p.artist_id
                       WHERE {' AND '.join(where)}
                       ORDER BY p.cnt DESC, p.name""", args)
@@ -72,6 +72,12 @@ def api_pools():
     tag_ids   = flask_request.args.getlist("tag_id")
     try:
         db = get_db()
+        visible = None
+        try:
+            from blueprints.gallery import _viewer_visible
+            visible = _viewer_visible()
+        except Exception:
+            pass
         if not tag_ids:
             rows = all_pools(db, artist_id=artist_id)
         else:
@@ -100,13 +106,18 @@ def api_pools():
                 extra = ""
                 if artist_id:
                     extra = " AND p.artist_id = %s"; args.append(int(artist_id))
-                rows = list(qq(db, f"""SELECT p.id, p.name, p.artist_id, a.artist_name, p.source
+                rows = list(qq(db, f"""SELECT p.id, p.name, p.artist_id, a.artist_name, p.source, a.folder_name
                                   FROM furry_pools p JOIN artists a ON a.id = p.artist_id
                                   WHERE p.id IN ({ph}){extra}""", args))
+                rows = [r for r in rows if visible is None or r["folder_name"] in visible]
                 for r in rows:
                     r["cnt"] = counts[r.pop("id")]
                 rows.sort(key=lambda r: -r["cnt"])
         db.close()
+        if visible is not None:
+            rows = [r for r in rows if r.get("folder_name") in visible]
+        for r in rows:
+            r.pop("folder_name", None)
         return jsonify(rows)
     except Exception as e:
         return jsonify({"error": str(e)}), 503

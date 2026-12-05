@@ -30,6 +30,11 @@ def _startup():
     _drop_old_nextcloud_settings()
     ensure_tables()
     try:
+        from core.access import bootstrap as _access_bootstrap
+        _access_bootstrap()         # правила доступу: наявним користувачам лишити все як було
+    except Exception as e:
+        print(f"  ⚠ Правила доступу: {e}")
+    try:
         recover_stuck_jobs()   # задачі, перервані попереднім запуском
     except Exception as e:
         # нова установка без бази — сервер усе одно стартує й показує

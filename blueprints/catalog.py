@@ -16,48 +16,56 @@ bp = Blueprint("catalog", __name__)
 
 
 def get_hidden_catalog_folders(user_id: int) -> set:
-    """Папки верхнього рівня, які адмін сховав від цього конкретного юзера."""
-    db   = get_db()
-    rows = qq(db, "SELECT folder_name FROM catalog_folder_hidden WHERE user_id=%s", (user_id,))
-    db.close()
-    return {r["folder_name"] for r in rows}
+    """Теки верхнього рівня, яких цей користувач НЕ бачить — за правилами
+    доступу (core/access.py). Адмін і модератори бачать усе."""
+    from core.access import hidden_for_user
+    return hidden_for_user(user_id)
 
 
 @bp.route("/api/catalog/folder-access")
 @admin_required
 def api_catalog_folder_access_list():
-    """Від кого зараз схована ця папка — тільки адмін бачить/керує цим."""
+    """Хто бачить цю теку і чому + ручні винятки (показати / сховати / за правилами)."""
     folder = flask_request.args.get("folder", "")
     if not folder:
         return jsonify({"error": "folder required"}), 400
-    db     = get_db()
-    hidden = qq(db, "SELECT user_id FROM catalog_folder_hidden WHERE folder_name=%s", (folder,))
+    from core.access import view_as_user
+    db = get_db()
+    users = qq(db, "SELECT id, email, display_name, is_admin, role FROM users ORDER BY id")
+    ov = {r["user_id"]: r["mode"] for r in
+          qq(db, "SELECT user_id, mode FROM access_overrides WHERE folder_name=%s", (folder,))}
     db.close()
-    return jsonify({"hidden_user_ids": [r["user_id"] for r in hidden]})
+    out = []
+    for u in users:
+        if u.get("is_admin"):
+            continue
+        row = next((x for x in view_as_user(u["id"]) if x["folder"] == folder), None)
+        out.append({"id": u["id"], "name": u.get("display_name") or u["email"], "role": u.get("role") or "user",
+                    "mode": ov.get(u["id"], "rules"),
+                    "visible": bool(row and row["visible"]), "reason": row["reason"] if row else ""})
+    return jsonify({"users": out, "hidden_user_ids": [x["id"] for x in out if not x["visible"]]})
 
 
 @bp.route("/api/catalog/folder-access", methods=["POST"])
 @admin_required
 def api_catalog_folder_access_toggle():
-    """
-    Ховає/показує конкретну кореневу папку для конкретного юзера. За
-    замовчуванням усі папки видно всім — цей запис з'являється лише коли
-    адмін явно щось приховав.
-    """
+    """Ручний виняток для теки й людини: mode = show | hide | rules (прибрати виняток)."""
     body    = flask_request.get_json(silent=True) or {}
     folder  = (body.get("folder") or "").strip()
     user_id = body.get("user_id")
-    hide    = bool(body.get("hide"))
-    if not folder or not user_id:
-        return jsonify({"error": "folder і user_id обов'язкові"}), 400
+    mode    = body.get("mode") or ("hide" if body.get("hide") else "show")
+    if not folder or not user_id or mode not in ("show", "hide", "rules"):
+        return jsonify({"error": "folder, user_id і mode (show|hide|rules) обов'язкові"}), 400
     db = get_db()
     with db.cursor() as cur:
-        if hide:
-            cur.execute("INSERT IGNORE INTO catalog_folder_hidden (folder_name, user_id) VALUES (%s,%s)",
-                        (folder, user_id))
+        if mode == "rules":
+            cur.execute("DELETE FROM access_overrides WHERE folder_name=%s AND user_id=%s", (folder, user_id))
         else:
-            cur.execute("DELETE FROM catalog_folder_hidden WHERE folder_name=%s AND user_id=%s", (folder, user_id))
+            cur.execute("""INSERT INTO access_overrides (folder_name, user_id, mode) VALUES (%s,%s,%s)
+                           ON DUPLICATE KEY UPDATE mode=VALUES(mode)""", (folder, user_id, mode))
     db.commit(); db.close()
+    from core.access import bump
+    bump()
     return jsonify({"ok": True})
 
 
