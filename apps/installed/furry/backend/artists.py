@@ -125,13 +125,19 @@ def _artists_with_tags(tag_ids) -> set:
 
 
 @bp.route("/api/artists")
-@moderator_required
+@login_required
 def api_artists():
+    """Автори (для вкладки «Автори» і вибору автора в «Артах»). Звичайний
+    користувач бачить лише авторів тих тек, які йому відкрили правила доступу."""
     f = flask_request.args.get("filter", "all")
     tag_ids = flask_request.args.getlist("tag_id")
     sort = flask_request.args.get("sort", "files")  # files | size
     try:
         rows = artists_cache.get()["views"].get(f if f in _VIEW_KINDS else "all", [])
+        from blueprints.gallery import _viewer_visible
+        visible = _viewer_visible()
+        if visible is not None:
+            rows = [r for r in rows if r["folder_name"] in visible]
         if tag_ids:
             keep = _artists_with_tags(tag_ids)
             rows = [r for r in rows if r["id"] in keep]

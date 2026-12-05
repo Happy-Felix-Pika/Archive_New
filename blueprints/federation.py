@@ -78,14 +78,28 @@ def _key_error_response(key_id):
                     "origin": "ключ доступу"}), 403
 
 
-def get_hidden_folders_for_key(key_id: int) -> set:
-    """Папки, які власник ключа приховав саме від цього конкретного ключа."""
+def get_legacy_hidden_for_key(key_id: int) -> set:
+    """Папки, які власник ключа приховав саме від цього ключа (налаштування ключа)."""
     if not key_id:
         return set()
     db   = get_db()
     rows = qq(db, "SELECT folder_name FROM key_hidden_folders WHERE key_id=%s", (key_id,))
     db.close()
     return {r["folder_name"] for r in rows}
+
+
+def get_hidden_folders_for_key(key_id: int) -> set:
+    """Усе, що ключ НЕ бачить: приховане в налаштуваннях ключа + те, що
+    сховали правила доступу (лише якщо якесь правило згадує цей ключ)."""
+    if not key_id:
+        return set()
+    legacy = get_legacy_hidden_for_key(key_id)
+    try:
+        from core.access import hidden_for_key
+        return hidden_for_key(key_id, legacy)
+    except Exception as e:
+        print(f"  ⚠ Правила доступу для ключа {key_id}: {e}")
+        return legacy
 
 
 @bp.route("/api/external-access/gallery/ids")
@@ -1083,11 +1097,14 @@ def api_gallery_ids_combined():
     # по всій таблиці файлів). post_id для склеювання з чужими архівами
     # не тягнемо на всі сотні тисяч файлів наперед: нижче перевіряємо лише
     # ті post_id, що прийшли ззовні.
-    from blueprints.gallery import _fast_ids
+    from blueprints.gallery import _fast_ids, _viewer_hidden, _without_hidden_folders
+    local_ids = _fast_ids("all", None, tag_ids, hide_tag_ids, False, user_id)
+    hidden_top = _viewer_hidden()
+    if hidden_top:
+        local_ids = _without_hidden_folders(jsonify({"ids": local_ids}), hidden_top).get_json()["ids"]
     # JSON складаємо одразу рядками: на сотнях тисяч елементів це в рази
     # швидше, ніж словник на кожен файл і jsonify
-    combined = ['{"source":"local","id":%d}' % fid
-                for fid in _fast_ids("all", None, tag_ids, hide_tag_ids, False, user_id)]
+    combined = ['{"source":"local","id":%d}' % fid for fid in local_ids]
 
     ext_params = {"tag_names": tag_names_param, "hide_tag_names": hide_tag_names_param, "include_post_id": "1"}
     for a in get_external_archives(user_id):
@@ -1178,7 +1195,7 @@ def api_file_key_access(file_id):
             "key_id":        k["id"],
             "label":         k["label"],
             "active":        bool(k["is_active"]),
-            "folder_hidden": folder in get_hidden_folders_for_key(k["id"]),
+            "folder_hidden": folder in get_legacy_hidden_for_key(k["id"]),
             "exception":     file_id in get_file_exceptions_for_key(k["id"]),
             "visible":       key_can_see_file(k["id"], file_id),
         })
