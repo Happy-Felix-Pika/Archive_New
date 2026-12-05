@@ -32,6 +32,8 @@ def _startup():
     try:
         from core.access import bootstrap as _access_bootstrap
         _access_bootstrap()         # правила доступу: наявним користувачам лишити все як було
+        from core.access import warm_up as _access_warm
+        _access_warm()              # факти про теки — у фоні, щоб перший запит не чекав
     except Exception as e:
         print(f"  ⚠ Правила доступу: {e}")
     try:

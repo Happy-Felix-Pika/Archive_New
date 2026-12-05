@@ -44,10 +44,10 @@ from core.db import get_db, q, qq
 _lock = threading.Lock()
 _version = {"rules": 0}
 _view_cache: dict = {}          # (viewer, rules_ver) -> (set hidden, ts, reasons)
-_facts = {"at": 0.0, "data": None}
 _extra: dict = {}               # назва групи фактів -> (дані, ts)
 _folders = {"at": 0.0, "list": []}
 _boot = {"done": False}
+_locks: dict = {}
 
 VIEW_TTL = 60
 FACTS_TTL = 600
@@ -62,6 +62,67 @@ def bump():
     with _lock:
         _version["rules"] += 1
         _view_cache.clear()
+
+
+def _cached(key: str, compute, ttl: int = None):
+    """Кеш «порахуй один раз»: поки рахується, інші запити не запускають той
+    самий важкий підрахунок паралельно (раніше сотня мініатюр одночасно
+    запускала сотню однакових запитів до бази). Застаріле віддається одразу,
+    а свіже рахується у фоні."""
+    ttl = ttl or FACTS_TTL
+    with _lock:
+        lk = _locks.setdefault(key, threading.Lock())
+    hit = _extra.get(key)
+    if hit is not None:
+        if time.time() - hit[1] >= ttl and not lk.locked():
+            threading.Thread(target=_recompute, args=(key, compute, lk), daemon=True).start()
+        return hit[0]
+    with lk:
+        hit = _extra.get(key)
+        if hit is not None:
+            return hit[0]
+        return _run(key, compute)
+
+
+def _run(key, compute):
+    t0 = time.monotonic()
+    data = compute()
+    _extra[key] = (data, time.time())
+    took = time.monotonic() - t0
+    if took >= 3:
+        print(f"  ⏱ Правила доступу: «{key}» пораховано за {took:.1f} с")
+    return data
+
+
+def _recompute(key, compute, lk):
+    if not lk.acquire(blocking=False):
+        return
+    try:
+        _run(key, compute)
+        with _lock:
+            _view_cache.clear()
+    except Exception as e:
+        print(f"  ⚠ Правила доступу: «{key}» не перераховано ({e})")
+    finally:
+        lk.release()
+
+
+def reset_facts():
+    """Забути пораховані факти (кнопка «↻ Перерахувати теки»)."""
+    _extra.clear()
+    _folders.update(at=0, list=[])
+    bump()
+
+
+def warm_up():
+    """Порахувати факти у фоні одразу після запуску, щоб перший відкритий
+    Каталог/Арти не чекали."""
+    def go():
+        try:
+            facts()
+        except Exception as e:
+            print(f"  ⚠ Правила доступу: прогрів не вдався ({e})")
+    threading.Thread(target=go, name="access-warmup", daemon=True).start()
 
 
 # ── теки верхнього рівня ──────────────────────────────────────────────
@@ -108,8 +169,7 @@ def _base_facts(db) -> dict:
         except Exception:
             pass
         try:
-            for r in qq(db, """SELECT artist_id, source, COUNT(*) AS n, MAX(downloaded_at) AS last,
-                                      SUM(subfolder IS NOT NULL AND subfolder<>'') AS pooled
+            for r in qq(db, """SELECT artist_id, source, COUNT(*) AS n, MAX(downloaded_at) AS last
                                FROM furry_posts GROUP BY artist_id, source"""):
                 f = by_id.get(r["artist_id"])
                 if not f:
@@ -118,17 +178,23 @@ def _base_facts(db) -> dict:
                 f["sources"].add(r["source"] or "manual")
                 if r["last"] and (not f["last_dl"] or r["last"] > f["last_dl"]):
                     f["last_dl"] = r["last"]
-                if int(r["pooled"] or 0):
-                    f["has_pools"] = True
+        except Exception:
+            pass
+        try:
+            for r in qq(db, "SELECT DISTINCT artist_id FROM furry_pools WHERE cnt > 0"):
+                if r["artist_id"] in by_id:
+                    by_id[r["artist_id"]]["has_pools"] = True
         except Exception:
             pass
     return out
 
 
 def facts() -> dict:
-    """{тека: факти} для всіх тек верхнього рівня. Кеш 10 хв."""
-    if _facts["data"] is not None and time.time() - _facts["at"] < FACTS_TTL:
-        return _facts["data"]
+    """{тека: факти} для всіх тек верхнього рівня. Кеш 10 хв, рахується один раз."""
+    return _cached("facts", _compute_facts)
+
+
+def _compute_facts() -> dict:
     db = get_db()
     try:
         base = _base_facts(db)
@@ -148,15 +214,15 @@ def facts() -> dict:
             except OSError:
                 pass
         data[name] = f
-    _facts.update(at=time.time(), data=data)
     return data
 
 
 def _content_facts() -> dict:
     """{тека: {files, video, flash, images}} — повний прохід по files, тому лише на вимогу."""
-    hit = _extra.get("content")
-    if hit and time.time() - hit[1] < FACTS_TTL:
-        return hit[0]
+    return _cached("content", _compute_content)
+
+
+def _compute_content() -> dict:
     db = get_db()
     try:
         rows = qq(db, f"""SELECT SUBSTRING_INDEX(rel_path, '/', 1) AS top, COUNT(*) AS n,
@@ -167,36 +233,36 @@ def _content_facts() -> dict:
                   list(VIDEO_EXT) + list(IMAGE_EXT) + ["%/%"])
     finally:
         db.close()
-    out = {r["top"]: {"files": int(r["n"] or 0), "video": int(r["v"] or 0),
-                      "flash": int(r["fl"] or 0), "images": int(r["im"] or 0)} for r in rows}
-    _extra["content"] = (out, time.time())
-    return out
+    return {r["top"]: {"files": int(r["n"] or 0), "video": int(r["v"] or 0),
+                       "flash": int(r["fl"] or 0), "images": int(r["im"] or 0)} for r in rows}
 
 
 def _tag_share(tag: str, category: str) -> dict:
     """{artist_id: частка робіт (0..1) з цим тегом}."""
-    key = f"tag:{category}:{tag.lower()}"
-    hit = _extra.get(key)
-    if hit and time.time() - hit[1] < FACTS_TTL:
-        return hit[0]
-    cat_sql, args = "", [tag.strip().lower()]
+    tag = tag.strip()
+    if not tag:
+        return {}
+    return _cached(f"tag:{category}:{tag.lower()}", lambda: _compute_tag_share(tag, category))
+
+
+def _compute_tag_share(tag: str, category: str) -> dict:
+    # t.name=%s (а не LOWER(t.name)) — щоб працював індекс; порівняння в базі
+    # і так без урахування регістру
+    cat_sql, args = "", [tag]
     if category in ("species", "character", "general"):
         cat_sql, args = " AND t.category=%s", args + [category]
     db = get_db()
     try:
-        rows = qq(db, f"""SELECT fp.artist_id, COUNT(DISTINCT fp.file_id) AS n FROM furry_posts fp
-                          JOIN download_tags dt ON dt.download_id = fp.file_id
-                          JOIN tags t ON t.id = dt.tag_id
-                          WHERE LOWER(t.name)=%s{cat_sql} GROUP BY fp.artist_id""", args)
+        rows = qq(db, f"""SELECT fp.artist_id, COUNT(DISTINCT fp.file_id) AS n FROM tags t
+                          JOIN download_tags dt ON dt.tag_id = t.id
+                          JOIN furry_posts fp ON fp.file_id = dt.download_id
+                          WHERE t.name=%s{cat_sql} GROUP BY fp.artist_id""", args)
     except Exception:
         rows = []
     finally:
         db.close()
     works = {f["artist_id"]: f["works"] for f in facts().values() if f.get("artist_id")}
-    out = {r["artist_id"]: (int(r["n"]) / works[r["artist_id"]]) for r in rows
-           if works.get(r["artist_id"])}
-    _extra[key] = (out, time.time())
-    return out
+    return {r["artist_id"]: (int(r["n"]) / works[r["artist_id"]]) for r in rows if works.get(r["artist_id"])}
 
 
 # ── хто дивиться ──────────────────────────────────────────────────────
@@ -445,12 +511,18 @@ def hidden_for_user(uid) -> set:
     hit = _view_cache.get(key)
     if hit and time.time() - hit[1] < VIEW_TTL:
         return hit[0]
-    if _privileged(uid):
-        hidden = set()
-    else:
-        res = evaluate(_viewer_user(int(uid)))
-        hidden = {n for n, (vis, _) in res.items() if not vis}
-    _view_cache[key] = (hidden, time.time())
+    with _lock:
+        lk = _locks.setdefault(("view", int(uid)), threading.Lock())
+    with lk:                         # десятки мініатюр одночасно — рахуємо один раз
+        hit = _view_cache.get(key)
+        if hit and time.time() - hit[1] < VIEW_TTL:
+            return hit[0]
+        if _privileged(uid):
+            hidden = set()
+        else:
+            res = evaluate(_viewer_user(int(uid)))
+            hidden = {n for n, (vis, _) in res.items() if not vis}
+        _view_cache[key] = (hidden, time.time())
     return hidden
 
 

@@ -181,8 +181,6 @@ def api_access_view():
 @admin_required
 def api_access_refresh():
     """Перечитати факти про теки (після великих змін в архіві)."""
-    access._facts.update(at=0, data=None)
-    access._extra.clear()
-    access._folders.update(at=0, list=[])
-    access.bump()
+    access.reset_facts()
+    access.facts()
     return jsonify({"ok": True})
