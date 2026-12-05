@@ -1715,5 +1715,11 @@
  "є флеш": "has flash",
  "якщо": "if",
  "Наявні користувачі": "Existing users",
- "Наявні користувачі бачать усе (як було)": "Existing users see everything (as before)"
+ "Наявні користувачі бачать усе (як було)": "Existing users see everything (as before)",
+ "модератору": "for a moderator",
+ "видна": "visible",
+ "Адмін бачить усе. Ручні винятки на окремій теці (🔑 у Каталозі) важливіші за правила": "The admin sees everything. Manual exceptions on a folder (🔑 in Catalog) take priority over rules",
+ "Адмін бачить усе. Ручні винятки на окремій теці (🔑 у Каталозі) важливіші за правила. {0}": "The admin sees everything. Manual exceptions on a folder (🔑 in Catalog) take priority over rules. {0}",
+ "адмін бачить усе": "the admin sees everything",
+ "модератор: жодне правило не підійшло — видно": "moderator: no rule matched — visible"
 }

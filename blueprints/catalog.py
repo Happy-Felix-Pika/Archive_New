@@ -17,7 +17,7 @@ bp = Blueprint("catalog", __name__)
 
 def get_hidden_catalog_folders(user_id: int) -> set:
     """Теки верхнього рівня, яких цей користувач НЕ бачить — за правилами
-    доступу (core/access.py). Адмін і модератори бачать усе."""
+    доступу (core/access.py). Адмін бачить усе, модератор — усе, що не сховали правила."""
     from core.access import hidden_for_user
     return hidden_for_user(user_id)
 
