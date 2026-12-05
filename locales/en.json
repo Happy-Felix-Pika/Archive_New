@@ -1588,5 +1588,14 @@
  "у кошику": "in the trash",
  "з черги «На перевірку»": "from the review queue",
  "відкрити": "open",
- "хід видно у вкладці «Запуск»": "progress is shown in «Run»"
+ "хід видно у вкладці «Запуск»": "progress is shown in «Run»",
+ "Улюблені теки": "Favorite folders",
+ "Твої улюблені теки — свої й підключених архівів": "Your favorite folders — yours and from connected archives",
+ "Додати теку в улюблені": "Add folder to favorites",
+ "Улюблена тека — клік, щоб прибрати": "Favorite folder — click to remove",
+ "Тека в улюблених": "Folder added to favorites",
+ "Теку прибрано з улюблених": "Folder removed from favorites",
+ "Ще немає — натисни ☆ на будь-якій теці в «Каталозі»": "None yet — click ☆ on any folder in «Catalog»",
+ "Цей архів більше не підключено": "This archive is no longer connected",
+ "Обери теку": "Pick a folder"
 }

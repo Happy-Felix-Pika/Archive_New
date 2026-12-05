@@ -7,7 +7,7 @@ from flask import Blueprint, Response, jsonify, request as flask_request, send_f
 
 
 from core.auth import admin_required, moderator_required, current_user_id, get_user_settings, is_current_user_admin, merge_user_settings
-from core.db import get_db, qq
+from core.db import get_db, q, qq
 from core.imgcache import _IMG_CACHE_DIR
 from core.storage_api import StorageError, get_storage
 from core.storage import get_local_root, get_storage_mode
@@ -562,3 +562,63 @@ def api_catalog_file(external: bool = False):
 
 
     return jsonify({"error": "Сховище не налаштоване"}), 400
+
+
+# ── ★ Улюблені теки ──────────────────────────────────────────────────
+# Будь-яка тека: автора, пулу, звичайна — у своєму архіві ('local') або в
+# підключеному (source = id архіву, шлях — у тому архіві). Може кожен
+# користувач; це його особистий список, на інших не впливає.
+
+@bp.route("/api/fav-folders")
+def api_fav_folders():
+    db = get_db()
+    try:
+        rows = qq(db, """SELECT source, rel_path, label, created_at FROM user_fav_folders
+                         WHERE user_id=%s ORDER BY created_at DESC""", (current_user_id(),))
+    finally:
+        db.close()
+    for r in rows:
+        if r.get("created_at"):
+            r["created_at"] = r["created_at"].isoformat()
+    return jsonify(rows)
+
+
+@bp.route("/api/fav-folders", methods=["POST"])
+def api_fav_folders_toggle():
+    d = flask_request.get_json(silent=True) or {}
+    uid = current_user_id()
+    source = str(d.get("source") or "local")[:64]
+    rel = _safe_rel_path(d.get("path") or "")
+    if not rel:
+        return jsonify({"error": "Обери теку"}), 400
+    label = None
+    if source == "local":
+        from core.storage_api import is_service_path
+        from core.files_api import local_path
+        if is_service_path(rel + "/x") or not os.path.isdir(local_path(rel)):
+            return jsonify({"error": "Теку не знайдено"}), 404
+        if not is_current_user_admin() and \
+                rel.split("/", 1)[0] in get_hidden_catalog_folders(uid):
+            return jsonify({"error": "Тека недоступна"}), 403
+    else:
+        from blueprints.federation import get_external_archives
+        arch = next((a for a in get_external_archives(uid) if str(a.get("id")) == source), None)
+        if not arch:
+            return jsonify({"error": "Архів не знайдено"}), 404
+        label = arch.get("label")
+    db = get_db()
+    try:
+        now = q(db, """SELECT 1 AS x FROM user_fav_folders WHERE user_id=%s AND source=%s
+                       AND path_hash=MD5(%s)""", (uid, source, rel))
+        want = bool(d["fav"]) if "fav" in d else not now
+        with db.cursor() as cur:
+            if want:
+                cur.execute("""INSERT IGNORE INTO user_fav_folders (user_id, source, rel_path, path_hash, label)
+                               VALUES (%s,%s,%s,MD5(%s),%s)""", (uid, source, rel, rel, label))
+            else:
+                cur.execute("DELETE FROM user_fav_folders WHERE user_id=%s AND source=%s AND path_hash=MD5(%s)",
+                            (uid, source, rel))
+        db.commit()
+    finally:
+        db.close()
+    return jsonify({"ok": True, "fav": want})

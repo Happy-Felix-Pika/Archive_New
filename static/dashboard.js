@@ -222,6 +222,68 @@ async function loadFavArtists() {
     const rows = await r.json();
     _favArtistFolders = new Set((rows || []).map(a => a.folder_name));
   } catch {}
+  loadFavFolders();
+}
+
+// ★ Улюблені теки — будь-які (автора, пулу, звичайні), свої й підключених архівів
+let _favFolders = new Set(), _favFolderRows = [];
+const _favKey = (source, path) => `${source}|${path}`;
+async function loadFavFolders() {
+  try {
+    const rows = await fetch(`${API}/api/fav-folders`).then(r => r.ok ? r.json() : []);
+    _favFolderRows = Array.isArray(rows) ? rows : [];
+    _favFolders = new Set(_favFolderRows.map(r => _favKey(r.source, r.rel_path)));
+  } catch {}
+}
+
+async function toggleFavFolder(source, path) {
+  const on = !_favFolders.has(_favKey(source, path));
+  const r = await fetch(`${API}/api/fav-folders`, { method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ source, path, fav: on }) }).then(x => x.json()).catch(() => ({ error: 'Помилка мережі' }));
+  if (r.error) { toast(r.error, 'err'); return; }
+  toast(r.fav ? '★ Тека в улюблених' : 'Теку прибрано з улюблених', 'ok');
+  await loadFavFolders();
+  if (currentPage === 'catalog') catalogRender();
+}
+
+function favFoldersShow() {
+  let m = document.getElementById('favdir-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'favdir-modal';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:160;display:flex;align-items:center;justify-content:center';
+    m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+    document.body.appendChild(m);
+  }
+  const srcName = s => s === 'local' ? '📁 Моя бібліотека'
+    : `🔗 ${document.querySelector(`#catalog-source-select option[value="${CSS.escape(s)}"]`)?.textContent?.replace(/^🔗\s*/, '') || 'підключений архів'}`;
+  m.innerHTML = `<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;width:min(560px,94vw);max-height:85vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-weight:600">★ Улюблені теки</div>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('favdir-modal').remove()">✕</button>
+    </div>
+    ${_favFolderRows.length ? _favFolderRows.map(r => `
+      <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
+        <span>📁</span>
+        <div style="flex:1;min-width:0;cursor:pointer" onclick='favFolderOpen(${JSON.stringify(r.source)}, ${JSON.stringify(r.rel_path).replace(/'/g, "&apos;")})'>
+          <div style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-no-i18n>${esc(r.rel_path)}</div>
+          <div class="muted" style="font-size:11px" data-no-i18n>${esc(srcName(r.source))}</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" title="Прибрати" onclick='toggleFavFolder(${JSON.stringify(r.source)}, ${JSON.stringify(r.rel_path).replace(/'/g, "&apos;")}).then(favFoldersShow)'>✕</button>
+      </div>`).join('') : '<div class="muted" style="padding:16px 0;text-align:center">Ще немає — натисни ☆ на будь-якій теці в «Каталозі»</div>'}
+  </div>`;
+}
+
+function favFolderOpen(source, path) {
+  document.getElementById('favdir-modal')?.remove();
+  if (currentPage !== 'catalog') showPage('catalog');
+  const sel = document.getElementById('catalog-source-select');
+  if (sel && sel.value !== source) {
+    if (![...sel.options].some(o => o.value === source)) { toast('Цей архів більше не підключено', 'err'); return; }
+    sel.value = source;
+    _catalogSource = source;
+  }
+  catalogLoad(path);
 }
 
 function favArtistHeart(on, attrs = '') {
@@ -5454,7 +5516,8 @@ function catalogSortedFiltered() {
   let items = _catalogItems;
   if (q) items = items.filter(i => i.name.toLowerCase().includes(q));
 
-  const isFav = i => !_catalogPath && _favArtistFolders.has(i.name);
+  const isFav = i => (!_catalogPath && _favArtistFolders.has(i.name))
+    || _favFolders.has(_favKey(_catalogSource, _catalogPath ? `${_catalogPath}/${i.name}` : i.name));
   const folders = items.filter(i => i.type === 'folder')
     .sort((a,b) => (isFav(b) - isFav(a)) || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
   const files = items.filter(i => i.type === 'file');
@@ -5533,13 +5596,17 @@ function catalogRender() {
         ? `<span class="catalog-folder-del" title="Видалити теку (файли — у кошик)">🗑</span>` : '';
       // тека автора в корені — ♥ (улюблені завжди першими й виділені)
       const favOn = isRoot && _favArtistFolders.has(item.name);
-      const heartBtn = (isRoot && item.name.startsWith('@'))
+      const heartBtn = (isRoot && item.name.startsWith('@') && _catalogSource === 'local')
         ? favArtistHeart(favOn, `data-fav-folder="${esc(item.name)}" style="position:absolute;bottom:6px;left:8px"`) : '';
-      return `<div class="catalog-item${favOn ? ' catalog-fav' : ''}" data-idx="${idx}" data-drop-folder="${esc(folderPath)}" style="position:relative;${isExcluded?'opacity:.55':''}">
+      const dirFav = _favFolders.has(_favKey(_catalogSource, folderPath));
+      const starBtn = `<span class="catalog-dir-star${dirFav ? ' on' : ''}" data-fav-dir="${esc(folderPath)}" style="left:${heartBtn ? 30 : 8}px"
+          title="${dirFav ? 'Улюблена тека — клік, щоб прибрати' : 'Додати теку в улюблені'}">${dirFav ? '★' : '☆'}</span>`;
+      return `<div class="catalog-item${favOn || dirFav ? ' catalog-fav' : ''}" data-idx="${idx}" data-drop-folder="${esc(folderPath)}" style="position:relative;${isExcluded?'opacity:.55':''}">
         ${excludeBtn}
         ${accessBtn}
         ${delBtn}
         ${heartBtn}
+        ${starBtn}
         <div class="catalog-icon">📁</div>
         <div class="catalog-name">${esc(item.name)}${isExcluded ? ' <span style="font-size:10px;color:var(--red)">(виключено)</span>' : ''}</div>
       </div>`;
@@ -5587,6 +5654,8 @@ document.getElementById('catalog-grid')?.addEventListener('click', e => {
     catalogOverlayFav(parseInt(star.dataset.favFile));
     return;
   }
+  const dstar = e.target.closest('[data-fav-dir]');
+  if (dstar) { e.stopPropagation(); toggleFavFolder(_catalogSource, dstar.dataset.favDir); return; }
   const heart = e.target.closest('[data-fav-folder]');
   if (heart) {
     e.stopPropagation();

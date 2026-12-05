@@ -637,3 +637,6 @@ span.reg-code[onclick]{cursor:pointer}
 .artist-hide-btn{opacity:.25;cursor:pointer;font-size:12px;padding:0 2px}
 .artist-opt:hover .artist-hide-btn{opacity:.7}
 .artist-opt.is-hidden .artist-hide-btn{opacity:1}
+.catalog-dir-star{position:absolute;bottom:5px;font-size:15px;cursor:pointer;color:var(--yellow);opacity:0;transition:opacity .12s;z-index:2;text-shadow:0 0 3px rgba(0,0,0,.7)}
+.catalog-item:hover .catalog-dir-star,.catalog-dir-star.on{opacity:1}
+@media (hover:none){.catalog-dir-star{opacity:.7}}
