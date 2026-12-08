@@ -680,3 +680,20 @@ span.reg-code[onclick]{cursor:pointer}
 .acc-view .hid{opacity:.6}
 .acc-view .hid>span:first-child{color:var(--red)}
 .acc-ovr{display:flex;gap:8px;align-items:center;padding:6px 8px;background:var(--surface2);border-radius:6px;font-size:12px}
+
+/* ── Арти на компʼютері: картинка завжди однакового розміру ──────────────
+   Раніше панель під артом росла разом із кількістю тегів і «з'їдала»
+   висоту картинки — арт ставав то меншим, то більшим. Тепер панель має
+   сталу висоту, а теги, що не влазять, прокручуються всередині неї. */
+@media (min-width: 861px) {
+  #page-gallery .gallery-img-box { height: 100%; }
+  #page-gallery .gallery-img-box > .gallery-media { flex: 1 1 0; min-height: 0; max-height: none; }
+  #page-gallery .gallery-img-box > .gallery-bottom-overlay {
+    flex: 0 0 auto; height: 150px; width: min(920px, calc(100vw - 400px));
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #page-gallery .gallery-bottom-overlay .gallery-tags {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: flex-start;
+    margin-top: 8px; scrollbar-width: thin;
+  }
+}
