@@ -3,6 +3,13 @@
 
 import threading
 
+from core.db import wait_for_db, restart_when_db_returns
+
+# Після вимкнення світла база стартує повільніше за архів — чекаємо на неї
+# ДО створення застосунку: застосунки (Автори, Онлайн…) реєструються лише тут.
+import os as _os
+_db_ok = wait_for_db(int(_os.environ.get("DB_WAIT_SECONDS", "180")))
+
 from core.app import create_app
 from core.db_schema import ensure_tables
 from core.jobs import recover_stuck_jobs, start_worker
@@ -27,6 +34,9 @@ def _drop_old_nextcloud_settings():
 
 
 def _startup():
+    from core.app_manager import manager
+    if getattr(manager, "db_missing", False) or not _db_ok:
+        restart_when_db_returns()
     _drop_old_nextcloud_settings()
     ensure_tables()
     try:
