@@ -175,9 +175,11 @@ class AppManager:
 
     def load_all(self, flask_app):
         found = self.discover()
+        self.db_missing = False
         try:
             db = get_db()
         except Exception as e:
+            self.db_missing = True
             # База ще не налаштована (нова установка) або недоступна: ядро
             # стартує саме — браузер покаже екран «Підключення до бази».
             # Застосунки підхопляться після перезапуску з робочою базою.

@@ -31,6 +31,76 @@ def _connect():
     )
 
 
+def db_configured() -> bool:
+    """Чи вказано в конфігу, до якої бази підключатися (нова установка — ні)."""
+    try:
+        cfg = load_config().get("database", {})
+    except Exception:
+        return False
+    return bool(cfg.get("host") and cfg.get("user") and cfg.get("database"))
+
+
+def wait_for_db(max_wait: int = 180, step: int = 3) -> bool:
+    """
+    Дочекатися бази під час запуску.
+
+    Після несподіваного вимкнення (світло, перезавантаження сервера) архів
+    і MariaDB стартують разом, а база ще кілька хвилин відновлюється після
+    аварії. Раніше архів не чекав: стартував без застосунків (Автори,
+    Онлайн, Дублікати…) і без кешів і так і лишався «напівживим» до
+    ручного перезапуску.
+    """
+    if not db_configured():
+        return False
+    import time
+    waited = 0
+    while True:
+        try:
+            _connect().close()
+            if waited:
+                print(f"  ✓ База відповіла через {waited} с")
+            return True
+        except Exception as e:
+            if waited >= max_wait:
+                print(f"  ⚠ База не відповіла за {max_wait} с ({e}) — стартую без неї, "
+                      f"перезапущуся сам, щойно вона з'явиться")
+                return False
+            if waited == 0:
+                print(f"  … Чекаю на базу даних ({e})")
+            time.sleep(step)
+            waited += step
+
+
+def restart_when_db_returns(step: int = 10):
+    """
+    Архів стартував без бази (вона так і не відповіла під час запуску):
+    у фоні чекаємо на неї й тоді перезапускаємо процес — застосунки
+    реєструються лише на старті, тож іншого способу їх підхопити немає.
+    """
+    if not db_configured():
+        return
+    import os, sys, threading, time
+
+    def watch():
+        while True:
+            time.sleep(step)
+            try:
+                _connect().close()
+            except Exception:
+                continue
+            print("  ↻ База знову доступна — перезапускаю архів, щоб завантажити все як слід")
+            sys.stdout.flush(); sys.stderr.flush()
+            # закрити всі успадковані дескриптори, зокрема сокет порту 5000 —
+            # інакше новий процес не зможе його зайняти («Address already in use»)
+            try:
+                os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+            except Exception:
+                os.closerange(3, 4096)
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+
+    threading.Thread(target=watch, name="db-watch", daemon=True).start()
+
+
 def get_db():
     """
     З'єднання з базою.
