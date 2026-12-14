@@ -715,3 +715,5 @@ span.reg-code[onclick]{cursor:pointer}
 .cp-spin{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cpspin .8s linear infinite;flex:none}
 .dup-busy{opacity:.6;pointer-events:none;transition:opacity .15s}
 .dup-busy .review-header-actions button{cursor:wait}
+.gallery-info-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.gallery-info-also{font-size:11px;color:var(--muted)}
