@@ -671,6 +671,55 @@ def api_pending_reject_all():
         return jsonify({"error": str(e)}), 500
 
 
+@bp.route("/api/pending/approve-all", methods=["POST"])
+@admin_required
+def api_pending_approve_all():
+    """
+    «Зберегти всі»: кожен файл з черги — у теку свого автора (і в pool),
+    як кнопка «Зберегти» на кожній картці. Нічого не видаляється. Тисячі
+    файлів — тому фоновою задачею з прогресом, а не одним запитом.
+    """
+    db = get_db()
+    try:
+        n = q(db, "SELECT COUNT(*) AS n FROM pending_duplicates")["n"]
+    finally:
+        db.close()
+    if not n:
+        return jsonify({"ok": True, "job_id": None, "total": 0})
+    job_id = _core.jobs.create("approve-all", {"user_id": current_user_id()}, user_id=current_user_id())
+    return jsonify({"ok": True, "job_id": job_id, "total": n})
+
+
+def _approve_all(job, params):
+    """Фонова задача для «Зберегти всі». Файли, що не вдалося зберегти, лишаються в черзі."""
+    db = get_db()
+    try:
+        ids = [r["id"] for r in qq(db, "SELECT id FROM pending_duplicates ORDER BY id")]
+    finally:
+        db.close()
+    total, saved, errors = len(ids), 0, []
+    for i, pid in enumerate(ids):
+        if job.cancelled():
+            break
+        if i % 10 == 0:
+            job.progress(int(100 * i / max(total, 1)), f"Збережено {saved} з {total}")
+        try:
+            approve_pending(pid)
+            saved += 1
+        except PendingError as e:
+            if str(e) != "not found":          # уже розібрали руками паралельно — не помилка
+                errors.append({"id": pid, "error": str(e)})
+        except Exception as e:
+            errors.append({"id": pid, "error": str(e)})
+    job.progress(100, f"Збережено {saved} з {total}" + (f", не вдалося {len(errors)}" if errors else ""))
+    try:
+        from blueprints.tags import _invalidate_tags_cache
+        _invalidate_tags_cache()
+    except Exception:
+        pass
+    return {"saved": saved, "total": total, "errors": errors[:50], "failed": len(errors)}
+
+
 @bp.route("/api/pending/distances")
 @moderator_required
 def api_pending_distances():

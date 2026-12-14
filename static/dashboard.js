@@ -754,6 +754,7 @@ function pendingSetTab(tab) {
   document.getElementById('tagsugg-list').style.display      = tab === 'tags' ? '' : 'none';
   document.getElementById('pending-app-list').style.display  = _pendingAppTabs[tab] ? '' : 'none';
   document.getElementById('btn-reject-all').style.display    = tab === 'files' ? '' : 'none';
+  { const b = document.getElementById('btn-approve-all'); if (b) b.style.display = tab === 'files' ? '' : 'none'; }
   const nearBtn = document.getElementById('btn-reject-near');
   if (nearBtn) nearBtn.style.display = (tab === 'files') ? '' : 'none';
   const scanBtn = document.getElementById('btn-scan-all');
@@ -1135,6 +1136,7 @@ async function loadPending() {
   updatePendingBadge(total);
   counter.textContent = `${total} ${t('pending.countlabel')}`;
   document.getElementById('btn-reject-all').style.display = total ? '' : 'none';
+  { const b = document.getElementById('btn-approve-all'); if (b) b.style.display = total ? '' : 'none'; }
   { const b = document.getElementById('btn-reject-near'); if (b) b.style.display = total ? '' : 'none'; }
 
   if (!total) {
@@ -1428,6 +1430,46 @@ async function rejectNearDuplicates() {
   loadPending();
 }
 
+async function approveAllPending() {
+  const total = _pendingTotal || 0;
+  if (!confirm(`Зберегти всі файли з черги${total ? ` (${total})` : ''} у теки їхніх авторів?\n\n` +
+               `Нічого не видаляється — це те саме, що натиснути «Зберегти» на кожній картці. ` +
+               `Потім дублікати можна перевірити по кожному автору окремо.`)) return;
+  const btn = document.getElementById('btn-approve-all');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`${API}/api/pending/approve-all`, { method: 'POST' }).then(x => x.json());
+    if (r.error) { toast(r.error, 'err'); return; }
+    if (!r.job_id) { toast('Черга порожня', 'ok'); return; }
+    toast(`Зберігаю ${r.total} файл(ів) у фоні — прогрес угорі`, 'ok');
+    // чекаємо задачу й показуємо прогрес у лічильнику
+    const cnt = document.getElementById('pending-count');
+    for (;;) {
+      await new Promise(res => setTimeout(res, 2000));
+      const jobs = await fetch(`${API}/api/jobs?limit=10`).then(x => x.ok ? x.json() : []).catch(() => []);
+      const j = (Array.isArray(jobs) ? jobs : []).find(x => x.id === r.job_id);
+      if (!j) break;
+      if (cnt && j.message) cnt.textContent = `⏳ ${j.message}`;
+      if (['done', 'failed', 'cancelled', 'error'].includes(j.status)) {
+        let res = {};
+        try { res = typeof j.result === 'string' ? JSON.parse(j.result) : (j.result || {}); } catch {}
+        if (j.status === 'done') {
+          toast(`Збережено ${res.saved ?? '?'} з ${res.total ?? '?'}` + (res.failed ? `, не вдалося ${res.failed} — вони лишились у черзі` : ''),
+                res.failed ? 'err' : 'ok');
+        } else {
+          toast(`Зупинено: ${j.error || j.status}`, 'err');
+        }
+        break;
+      }
+    }
+  } catch {
+    toast('Помилка мережі', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+    loadPending();
+  }
+}
+
 async function rejectAll() {
   if (!confirm(t('confirm.rejectall'))) return;
   const r = await fetch(`${API}/api/pending/reject-all`, {method:'POST'});
@@ -1457,6 +1499,7 @@ function adjustCounter(delta) {
     el.textContent = `${n} файлів на перевірку`;
     updatePendingBadge(n);
     document.getElementById('btn-reject-all').style.display = n > 0 ? '' : 'none';
+    { const b = document.getElementById('btn-approve-all'); if (b) b.style.display = n > 0 ? '' : 'none'; }
     { const b = document.getElementById('btn-reject-near'); if (b) b.style.display = n > 0 ? '' : 'none'; }
   }
 }
@@ -3093,6 +3136,7 @@ async function stopArchiver() {
   r.ok ? toast(t('toast.stopped'),'ok') : toast((await r.json()).error||t('toast.error'),'err');
 }
 const _JOB_TITLES = { 'sourcefind.scan': '🔎 Пошук джерел', 'duplicates.scan-all': '🔍 Пошук дублікатів',
+                      'duplicates.approve-all': '✓ Збереження черги',
                       'duplicates.dup-auto-resolve': '🔍 Розбір дублікатів' };
 function _jobTitle(type) { return _JOB_TITLES[type] || `⏳ ${type}`; }
 let _jobPollAt = 0, _jobLast = null;
