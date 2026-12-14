@@ -127,6 +127,75 @@ def api_chat_upload():
     return jsonify({"ok": True, "upload_id": new_id, "name": name})
 
 
+@bp.route("/api/chat/upload-external", methods=["POST"])
+def api_chat_upload_external():
+    """
+    Файл з ПІДКЛЮЧЕНОГО архіву → у чат.
+
+    Співрозмовник може не мати доступу до того архіву, тож посилання на нього
+    не годиться. Беремо файл через наш ключ (так само, як його показує
+    Каталог чужого архіву), кладемо копію у службову теку чату — і далі він
+    іде як звичайне вкладення «з ПК».
+    """
+    from werkzeug.utils import secure_filename
+    from core.files_api import local_path
+    from blueprints.federation import _get_external_cfg_or_404
+    import requests as req
+    uid = current_user_id()
+    d = flask_request.get_json(silent=True) or {}
+    archive_id, path = str(d.get("archive_id") or ""), str(d.get("path") or "").strip("/")
+    if not archive_id or not path:
+        return jsonify({"error": "Не вказано архів чи файл"}), 400
+    cfg = _get_external_cfg_or_404(archive_id)
+    if not cfg:
+        return jsonify({"error": "Архів не знайдено"}), 404
+    base = (cfg.get("base_url") or "").rstrip("/")
+    try:
+        r = req.get(f"{base}/api/external-access/catalog/file",
+                    params={"path": path, "key": cfg.get("access_key", ""), "identity": cfg.get("my_identity", "")},
+                    headers={"User-Agent": "Archive-federation/1.0"}, stream=True, timeout=60)
+    except req.exceptions.RequestException as e:
+        return jsonify({"error": f"Архів {base} недоступний: {type(e).__name__}"}), 502
+    if r.status_code != 200:
+        why = None
+        if "json" in (r.headers.get("Content-Type") or ""):
+            try:
+                why = (r.json() or {}).get("error")
+            except ValueError:
+                pass
+        return jsonify({"error": why or f"Архів {base} відповів кодом {r.status_code}"}), 502
+    name = os.path.basename(path)[:200] or "file"
+    rel = f"{UPLOAD_DIR}/{uid}/{secrets.token_hex(8)}_{secure_filename(name) or 'file'}"
+    dest = local_path(rel)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    size = 0
+    try:
+        with open(dest, "wb") as out:
+            for chunk in r.iter_content(chunk_size=262144):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise ValueError("too big")
+                out.write(chunk)
+    except ValueError:
+        os.remove(dest)
+        return jsonify({"error": "Файл завеликий (до 100 МБ)"}), 413
+    except Exception as e:
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        return jsonify({"error": f"Не вдалося отримати файл: {e}"}), 502
+    db = get_db()
+    try:
+        with db.cursor() as cur:
+            cur.execute("INSERT INTO chat_uploads (owner_user_id, rel_path, name) VALUES (%s,%s,%s)", (uid, rel, name))
+            new_id = cur.lastrowid
+        db.commit()
+    finally:
+        db.close()
+    return jsonify({"ok": True, "upload_id": new_id, "name": name})
+
+
 def clean_incoming_attachment(att, sender_base: str) -> str | None:
     """Вкладення з чужого архіву: лише посилання на сам той архів (не на будь-що)."""
     if not isinstance(att, dict):
