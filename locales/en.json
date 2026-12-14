@@ -1724,5 +1724,8 @@
  "модератор: жодне правило не підійшло — видно": "moderator: no rule matched — visible",
  "Зберегти всі": "Save all",
  "Зберегти всі файли з черги в теки авторів — нічого не видаляється": "Save all queued files to the artists' folders — nothing is deleted",
- "Збереження черги": "Saving the queue"
+ "Збереження черги": "Saving the queue",
+ "Архіви": "Archives",
+ "Беру «{0}» з підключеного архіву": "Fetching «{0}» from the connected archive",
+ "Підключених архівів немає — підключити можна в «Коди допуску» → «🔗 Підключені архіви»": "No connected archives — connect one in «Access codes» → «🔗 Connected archives»"
 }

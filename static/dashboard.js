@@ -4084,9 +4084,89 @@ function chatFileTab(mode) {
   q.style.display = mode === 'search' ? '' : 'none';
   document.getElementById('chat-file-pc').style.display = mode === 'pc' ? 'flex' : 'none';
   document.getElementById('chat-file-scroll').style.display = mode === 'pc' ? 'none' : '';
-  document.getElementById('chat-file-crumbs').style.display = mode === 'folder' ? 'flex' : 'none';
+  document.getElementById('chat-file-crumbs').style.display = (mode === 'folder' || mode === 'ext') ? 'flex' : 'none';
   if (mode === 'search') q.focus();
+  if (mode === 'ext') { chatLoadExt(); return; }
   if (mode !== 'pc') chatLoadFiles(false);
+}
+
+// ── Файли з підключених архівів ──
+//  Ходимо їхнім Каталогом через наш ключ; вибраний файл сервер копіює у
+//  службову теку чату — співрозмовнику не потрібен доступ до того архіву.
+let _chatExtArchive = null, _chatExtPath = '', _chatExtList = null;
+
+function chatExtOpen(archiveId, path) {
+  _chatExtArchive = archiveId; _chatExtPath = path || '';
+  chatLoadExt();
+}
+
+function _chatExtCrumbs() {
+  const el = document.getElementById('chat-file-crumbs');
+  const a = (_chatExtList || []).find(x => x.id === _chatExtArchive);
+  const q = s => JSON.stringify(s).replace(/'/g, '&apos;');
+  const links = [`<a href="#" onclick="chatExtOpen(null,'');return false">🔗 Архіви</a>`];
+  if (a) {
+    links.push(`<span class="muted">/</span><a href="#" onclick='chatExtOpen(${q(a.id)},"");return false'>${esc(a.label || a.base_url)}</a>`);
+    let acc = '';
+    for (const p of (_chatExtPath ? _chatExtPath.split('/') : [])) {
+      acc = acc ? `${acc}/${p}` : p;
+      links.push(`<span class="muted">/</span><a href="#" onclick='chatExtOpen(${q(a.id)},${q(acc)});return false'>${esc(p)}</a>`);
+    }
+  }
+  el.innerHTML = links.join('');
+}
+
+async function chatLoadExt() {
+  const grid = document.getElementById('chat-file-results');
+  document.getElementById('chat-file-more').style.display = 'none';
+  grid.innerHTML = `<div class="muted" style="font-size:12px">${t('common.loading')}</div>`;
+  const q = s => JSON.stringify(s).replace(/'/g, '&apos;');
+  const tile = (inner, label, onclick, title) => `
+      <div onclick='${onclick}' title="${esc(title)}"
+           style="cursor:pointer;background:var(--surface2);border-radius:6px;overflow:hidden;display:flex;flex-direction:column">
+        <div style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--bg);font-size:30px">${inner}</div>
+        <div style="font-size:10.5px;padding:4px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-no-i18n>${esc(label)}</div>
+      </div>`;
+  try {
+    if (!_chatExtList) _chatExtList = await fetch(`${API}/api/external-archives`).then(x => x.json()).catch(() => []);
+    if (!Array.isArray(_chatExtList)) _chatExtList = [];
+    _chatExtCrumbs();
+    if (!_chatExtArchive) {
+      grid.innerHTML = _chatExtList.length
+        ? _chatExtList.map(a => tile('🗄', a.label || a.base_url, `chatExtOpen(${q(a.id)},"")`, a.base_url)).join('')
+        : `<div class="muted" style="font-size:12px">Підключених архівів немає — підключити можна в «Коди допуску» → «🔗 Підключені архіви»</div>`;
+      return;
+    }
+    const d = await fetch(`${API}/api/external-archives/${encodeURIComponent(_chatExtArchive)}/catalog/list?path=${encodeURIComponent(_chatExtPath)}`).then(x => x.json());
+    if (d.error) { grid.innerHTML = `<div style="color:var(--red);font-size:12px">${esc(d.error)}</div>`; return; }
+    const img = ['jpg','jpeg','png','gif','webp','bmp','avif'], vid = ['mp4','webm','mov','m4v','mkv'];
+    const join = n => _chatExtPath ? `${_chatExtPath}/${n}` : n;
+    const folders = (d.folders || []).map(f => {
+      const n = typeof f === 'string' ? f : f.name;
+      return tile('📁', n, `chatExtOpen(${q(_chatExtArchive)},${q(join(n))})`, n);
+    }).join('');
+    const files = (d.files || []).map(f => {
+      const ext = (f.ext || f.name.split('.').pop() || '').toLowerCase();
+      const thumb = `${API}/api/external-archives/${encodeURIComponent(_chatExtArchive)}/catalog/thumb?path=${encodeURIComponent(join(f.name))}`;
+      const inner = (img.includes(ext) || vid.includes(ext))
+        ? `<img src="${thumb}" loading="lazy" alt="" style="width:100%;height:100%;object-fit:cover" onerror="this.replaceWith('${vid.includes(ext) ? '🎞️' : '📄'}')">` : '📄';
+      return tile(inner, f.name, `chatPickExternal(${q(_chatExtArchive)},${q(join(f.name))})`, f.name);
+    }).join('');
+    grid.innerHTML = (folders + files) || `<div class="muted" style="font-size:12px">Тут порожньо</div>`;
+  } catch {
+    grid.innerHTML = `<div style="color:var(--red);font-size:12px">${t('catalog.error')}</div>`;
+  }
+}
+
+async function chatPickExternal(archiveId, path) {
+  const name = path.split('/').pop();
+  toast(`Беру «${name}» з підключеного архіву…`, 'ok');
+  const r = await fetch(`${API}/api/chat/upload-external`, { method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ archive_id: archiveId, path }) }).then(x => x.json()).catch(() => ({ error: 'Помилка мережі' }));
+  if (r.error) { toast(r.error, 'err'); return; }
+  document.getElementById('chat-file-modal').style.display = 'none';
+  if (_chatPickTarget === 'notes') chatAddNote({ upload_id: r.upload_id });
+  else chatSendMessage({ upload_id: r.upload_id });
 }
 
 function _unused_chatSearchFilesDebounced() {
