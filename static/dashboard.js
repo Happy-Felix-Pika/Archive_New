@@ -1934,8 +1934,11 @@ async function galExternalShow(idx) {
               <span class="gallery-artist-name">${esc(d.artist||'')}</span>
               ${item.source !== 'local' ? `<span class="badge" style="background:var(--accent2)">🔗 зовнішній</span>` : ''}
             </div>
-            ${d.post_url ? `<a href="${d.post_url}" target="_blank" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
-            ${(d.source_links || []).map(l => /^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.site)}</a>` : '').join('')}
+            <div class="gallery-info-links">
+              ${d.post_url ? `<a href="${d.post_url}" target="_blank" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
+              ${(d.source_links || []).length ? `<span class="gallery-info-also">також:</span>` : ''}
+              ${(d.source_links || []).map(l => /^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.site)}</a>` : '').join('')}
+            </div>
           </div>
           <div class="gallery-info-secondary">
             <span class="gallery-filename">${esc(d.filename)}</span>
@@ -2396,8 +2399,11 @@ async function galleryShow(idx) {
           ${d.artist_id ? favArtistHeart(d.artist_fav, `onclick="galToggleFavArtist(${d.artist_id}, this)"`) : ''}
           ${d.source ? `<span class="badge badge-${d.source}">${d.source}</span>` : ''}
         </div>
-        ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
-        ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}
+        <div class="gallery-info-links">
+          ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
+          ${(d.source_links || []).length ? `<span class="gallery-info-also" title="Та сама робота на інших сайтах">також:</span>` : ''}
+          ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}
+        </div>
       </div>
       <div class="gallery-info-secondary">
         <span class="gallery-filename" title="${esc(d.filename)}">${esc(d.filename)}</span>

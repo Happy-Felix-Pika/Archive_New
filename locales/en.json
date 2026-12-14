@@ -1737,5 +1737,7 @@
  "Відхиляю…": "Rejecting…",
  "Цей файл уже розібрано": "This file has already been handled",
  "Перемістити цей файл у кошик? Звідти його можна відновити.": "Move this file to the trash? It can be restored from there.",
- "Та сама робота на іншому сайті": "The same work on another site"
+ "Та сама робота на іншому сайті": "The same work on another site",
+ "також:": "also:",
+ "Та сама робота на інших сайтах": "The same work on other sites"
 }
