@@ -629,22 +629,25 @@ async function artistLoadDuplicates(id) {
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.filename_a)}${r.subfolder_a?` (${esc(r.subfolder_a)})`:''}</span>
           <span style="color:var(--muted)">d=${r.hamming_distance}</span>
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.filename_b)}${r.subfolder_b?` (${esc(r.subfolder_b)})`:''}</span>
-          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'delete_a')" title="Видалити перший, лишити другий">🗑 A</button>
-          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'delete_b')" title="Видалити другий, лишити перший">🗑 B</button>
-          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'dismiss')" title="Це не дублікат — лишити обидва">✕</button>
+          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'delete_a', this)" title="Видалити перший, лишити другий">🗑 A</button>
+          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'delete_b', this)" title="Видалити другий, лишити перший">🗑 B</button>
+          <button class="btn btn-ghost btn-sm" onclick="artistResolveDuplicate(${r.id}, 'dismiss', this)" title="Це не дублікат — лишити обидва">✕</button>
         </div>`).join('');
   } catch {}
 }
 
-async function artistResolveDuplicate(resultId, action) {
-  if (action !== 'dismiss' && !confirm('Видалити цей файл остаточно (з диску й БД)? Це незворотньо.')) return;
+async function artistResolveDuplicate(resultId, action, btn) {
+  if (action !== 'dismiss' && !confirm('Перемістити цей файл у кошик? Звідти його можна відновити.')) return;
+  const row = btn?.closest('div');
+  if (row) { row.style.opacity = '.5'; row.querySelectorAll('button').forEach(x => x.disabled = true); }
+  if (btn) btn.innerHTML = '<span class="cp-spin" style="width:10px;height:10px"></span>';
   try {
     const r = await fetch(`${API}/api/duplicate-scan/${resultId}/resolve`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ action })
     }).then(x => x.json());
-    if (r.error) { toast(r.error, 'err'); return; }
-    toast('Готово', 'ok');
+    if (r.error) { toast(r.error, 'err'); artistLoadDuplicates(_artistDetailId); return; }
+    toast(r.note || 'Готово', 'ok');
     artistLoadDuplicates(_artistDetailId);
   } catch {
     toast('Помилка мережі', 'err');
@@ -883,9 +886,9 @@ function dupTabCardHtml(r) {
       </div>
       <span class="hamming-badge ${cls}">d = ${d} &nbsp;·&nbsp; ${lbl}</span>
       <div class="review-header-actions">
-        <button class="btn btn-approve" onclick="dupTabResolve(${r.id}, 'delete_b')" title="Лишити A, видалити B">✓ ${t('pending.keepa')}</button>
-        <button class="btn btn-ghost"   onclick="dupTabResolve(${r.id}, 'delete_a')" title="Лишити B, видалити A" style="color:var(--yellow);border-color:rgba(251,191,36,.3)">↑ ${t('pending.keepb')}</button>
-        <button class="btn btn-reject"  onclick="dupTabResolve(${r.id}, 'dismiss')" title="Це не дублікат">✕ ${t('pending.notdup')}</button>
+        <button class="btn btn-approve" onclick="dupTabResolve(${r.id}, 'delete_b', this)" title="Лишити A, видалити B">✓ ${t('pending.keepa')}</button>
+        <button class="btn btn-ghost"   onclick="dupTabResolve(${r.id}, 'delete_a', this)" title="Лишити B, видалити A" style="color:var(--yellow);border-color:rgba(251,191,36,.3)">↑ ${t('pending.keepb')}</button>
+        <button class="btn btn-reject"  onclick="dupTabResolve(${r.id}, 'dismiss', this)" title="Це не дублікат">✕ ${t('pending.notdup')}</button>
       </div>
     </div>
     <div class="review-body">
@@ -942,19 +945,41 @@ async function dupTabClearAll() {
   }
 }
 
-async function dupTabResolve(resultId, action) {
-  if (action !== 'dismiss' && !confirm('Видалити цей файл остаточно (з диску й БД)? Це незворотньо.')) return;
+// Картка «працює»: кнопки неактивні, на натиснутій — крутилка й підпис.
+// Повертає функцію, що все відновлює (якщо дія не вдалась).
+function _dupCardBusy(card, btn, text) {
+  if (!card) return () => {};
+  const btns = [...card.querySelectorAll('.review-header-actions button, button[data-dup-act]')];
+  const saved = btn ? btn.innerHTML : '';
+  btns.forEach(b => b.disabled = true);
+  card.classList.add('dup-busy');
+  if (btn) btn.innerHTML = `<span class="cp-spin" style="display:inline-block;width:11px;height:11px;vertical-align:-1px"></span> ${text}`;
+  return () => {
+    btns.forEach(b => b.disabled = false);
+    card.classList.remove('dup-busy');
+    if (btn) btn.innerHTML = saved;
+  };
+}
+
+async function dupTabResolve(resultId, action, btn) {
+  if (action !== 'dismiss' && !confirm('Перемістити цей файл у кошик? Звідти його можна відновити.')) return;
+  const card = document.getElementById(`dup-card-${resultId}`);
+  btn = btn || (typeof event !== 'undefined' && event?.target?.closest?.('button')) || null;
+  const restore = _dupCardBusy(card, btn, action === 'dismiss' ? 'Зберігаю…' : 'Видаляю…');
   try {
     const r = await fetch(`${API}/api/duplicate-scan/${resultId}/resolve`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ action })
     }).then(x => x.json());
-    if (r.error) { toast(r.error, 'err'); return; }
-    toast('Готово', 'ok');
-    // Прибираємо тільки цю картку — не перезавантажуємо весь список, щоб
-    // не втрачати позицію скролу й прогрес "показати ще"
-    document.getElementById(`dup-card-${resultId}`)?.remove();
-    _dupTabAllRows = _dupTabAllRows.filter(x => x.id !== resultId);
+    if (r.error) { restore(); toast(r.error, 'err'); return; }
+    toast(r.note || 'Готово', 'ok');
+    // Прибираємо цю картку — і всі інші з видаленим файлом: їхні пари
+    // сервер уже прибрав (раніше вони лишались і казали «Пару не знайдено»)
+    const fid = r.removed_file_id;
+    const drop = new Set([resultId, ..._dupTabAllRows
+      .filter(x => fid && (x.download_id_a === fid || x.download_id_b === fid)).map(x => x.id)]);
+    drop.forEach(id => document.getElementById(`dup-card-${id}`)?.remove());
+    _dupTabAllRows = _dupTabAllRows.filter(x => !drop.has(x.id));
     if (_pendingTab === 'duplicates') {
       document.getElementById('pending-count').textContent = `${_dupTabAllRows.length} ${t('pending.duppairslabel')}`;
     }
@@ -966,6 +991,7 @@ async function dupTabResolve(resultId, action) {
       </div>`;
     }
   } catch {
+    restore();
     toast('Помилка мережі', 'err');
   }
 }
@@ -1052,9 +1078,9 @@ function pendingCardHtml(item) {
         </div>
         <span class="hamming-badge ${cls}">d = ${d} &nbsp;·&nbsp; ${lbl}</span>
         <div class="review-header-actions">
-          <button class="btn btn-approve" onclick="approveItem(${item.id})" title="${t('pending.title.approve')}">✓ ${t('pending.savenew')}</button>
-          <button class="btn btn-ghost"   onclick="replaceItem(${item.id})" title="${t('pending.title.replace')}" style="color:var(--yellow);border-color:rgba(251,191,36,.3)">↑ ${t('pending.replaceold')}</button>
-          <button class="btn btn-reject"  onclick="rejectItem(${item.id})" title="${t('pending.title.reject')}">✕ ${t('pending.duplicate')}</button>
+          <button class="btn btn-approve" onclick="approveItem(${item.id}, this)" title="${t('pending.title.approve')}">✓ ${t('pending.savenew')}</button>
+          <button class="btn btn-ghost"   onclick="replaceItem(${item.id}, this)" title="${t('pending.title.replace')}" style="color:var(--yellow);border-color:rgba(251,191,36,.3)">↑ ${t('pending.replaceold')}</button>
+          <button class="btn btn-reject"  onclick="rejectItem(${item.id}, this)" title="${t('pending.title.reject')}">✕ ${t('pending.duplicate')}</button>
         </div>
       </div>
       ${pendingPoolNote(item)}
@@ -1325,8 +1351,10 @@ function closeOverlay() {
   _overlayBoxes = [];
 }
 
-async function replaceItem(id) {
+async function replaceItem(id, btn) {
   const card = document.getElementById(`rcard-${id}`);
+  if (!card || card.classList.contains('dup-busy')) return;
+  const restore = _dupCardBusy(card, btn, 'Замінюю…');
   card.querySelectorAll('button').forEach(b => b.disabled = true);
   card.style.opacity = '.5';
   const r = await fetch(`${API}/api/pending/${id}/replace`, {method:'POST'});
@@ -1337,15 +1365,24 @@ async function replaceItem(id) {
     fadeRemove(card);
     adjustCounter(-1);
   } else {
-    const e = await r.json();
-    toast(`✗ ${e.error}`, 'err');
-    card.querySelectorAll('button').forEach(b => b.disabled = false);
+    const e = await r.json().catch(() => ({}));
+    if (r.status === 404) {
+      // уже розібрано (в іншій вкладці, іншим модератором чи «Зберегти всі») — просто прибрати
+      toast('Цей файл уже розібрано', 'ok');
+      fadeRemove(card);
+      adjustCounter(-1);
+      return;
+    }
+    toast(`✗ ${e.error || r.status}`, 'err');
+    restore();
     card.style.opacity = '1';
   }
 }
 
-async function approveItem(id) {
+async function approveItem(id, btn) {
   const card = document.getElementById(`rcard-${id}`);
+  if (!card || card.classList.contains('dup-busy')) return;
+  const restore = _dupCardBusy(card, btn, 'Зберігаю…');
   card.querySelectorAll('button').forEach(b => b.disabled = true);
   card.style.opacity = '.5';
   const r = await fetch(`${API}/api/pending/${id}/approve`, {method:'POST'});
@@ -1355,15 +1392,24 @@ async function approveItem(id) {
     fadeRemove(card);
     adjustCounter(-1);
   } else {
-    const e = await r.json();
-    toast(`✗ ${e.error}`, 'err');
-    card.querySelectorAll('button').forEach(b => b.disabled = false);
+    const e = await r.json().catch(() => ({}));
+    if (r.status === 404) {
+      // уже розібрано (в іншій вкладці, іншим модератором чи «Зберегти всі») — просто прибрати
+      toast('Цей файл уже розібрано', 'ok');
+      fadeRemove(card);
+      adjustCounter(-1);
+      return;
+    }
+    toast(`✗ ${e.error || r.status}`, 'err');
+    restore();
     card.style.opacity = '1';
   }
 }
 
-async function rejectItem(id) {
+async function rejectItem(id, btn) {
   const card = document.getElementById(`rcard-${id}`);
+  if (!card || card.classList.contains('dup-busy')) return;
+  const restore = _dupCardBusy(card, btn, 'Відхиляю…');
   card.querySelectorAll('button').forEach(b => b.disabled = true);
   card.style.opacity = '.35';
   const r = await fetch(`${API}/api/pending/${id}/reject`, {method:'POST'});
@@ -1373,9 +1419,16 @@ async function rejectItem(id) {
     fadeRemove(card);
     adjustCounter(-1);
   } else {
-    const e = await r.json();
-    toast(`✗ ${e.error}`, 'err');
-    card.querySelectorAll('button').forEach(b => b.disabled = false);
+    const e = await r.json().catch(() => ({}));
+    if (r.status === 404) {
+      // уже розібрано (в іншій вкладці, іншим модератором чи «Зберегти всі») — просто прибрати
+      toast('Цей файл уже розібрано', 'ok');
+      fadeRemove(card);
+      adjustCounter(-1);
+      return;
+    }
+    toast(`✗ ${e.error || r.status}`, 'err');
+    restore();
     card.style.opacity = '1';
   }
 }

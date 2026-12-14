@@ -882,21 +882,34 @@ def api_duplicate_scan_resolve(result_id):
         db  = get_db()
         row = q(db, "SELECT * FROM duplicate_scan_results WHERE id=%s", (result_id,))
         if not row:
+            # Пару вже прибрано — найчастіше файл з неї пішов у кошик через
+            # іншу пару. Для екрана це те саме, що «готово»: картку прибрати.
             db.close()
-            return jsonify({"error": "Пару не знайдено"}), 404
+            return jsonify({"ok": True, "gone": True,
+                            "note": "Цю пару вже розібрано — один з її файлів видалено раніше"})
         undo = {"result": {k: row[k] for k in ("artist_id", "download_id_a", "download_id_b", "hamming_distance")}}
+        removed_file = None
 
         if action in ("delete_a", "delete_b"):
             target_id = row["download_id_a"] if action == "delete_a" else row["download_id_b"]
+            f = get_file(target_id)
+            if not f:
+                # файлу вже немає — пара втратила сенс, прибираємо її
+                with db.cursor() as cur:
+                    cur.execute("DELETE FROM duplicate_scan_results WHERE download_id_a=%s OR download_id_b=%s",
+                                (target_id, target_id))
+                db.commit(); db.close()
+                return jsonify({"ok": True, "gone": True, "removed_file_id": target_id,
+                                "note": "Цього файлу вже немає — пару прибрано"})
             # У кошик: і файл, і запис. Раніше тут стирався лише файл, а запис
             # лишався — у галереї висіла картка без файлу.
             try:
-                f = get_file(target_id)
                 undo["trash_id"] = trash_file(target_id, current_user_id())
-                undo["name"] = f["name"] if f else f"#{target_id}"
+                undo["name"] = f["name"]
+                removed_file = target_id
             except TrashError as e:
                 db.close()
-                return jsonify({"error": str(e)}), 404
+                return jsonify({"error": str(e)}), 409
 
         elif action == "dismiss":
             # "Це не дублікат" — запам'ятовуємо пару назавжди, щоб пошук
@@ -916,10 +929,14 @@ def api_duplicate_scan_resolve(result_id):
 
         with db.cursor() as cur:
             cur.execute("DELETE FROM duplicate_scan_results WHERE id=%s", (result_id,))
+            if removed_file:
+                # інші пари з видаленим файлом теж більше не мають сенсу
+                cur.execute("DELETE FROM duplicate_scan_results WHERE download_id_a=%s OR download_id_b=%s",
+                            (removed_file, removed_file))
         db.commit(); db.close()
         modlog.record("dupscan.resolve",
                       f"у кошик «{undo['name']}»" if "trash_id" in undo else "«не дублікат»", undo)
-        return jsonify({"ok": True})
+        return jsonify({"ok": True, "removed_file_id": removed_file})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
