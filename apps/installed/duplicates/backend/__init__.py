@@ -81,6 +81,7 @@ def register(core):
     # Довгий пошук по всьому архіву — фонова задача ядра
     core.jobs.register("scan-all", duplicates._scan_whole_archive)
     core.jobs.register("dup-auto-resolve", duplicates._auto_resolve)
+    core.jobs.register("approve-all", duplicates._approve_all)
     core.events.add_filter("file.trash", _snapshot_for_trash)
     core.events.add_filter("stats.overview", _overview_stats)
     core.events.on("file.created", _on_file_created)

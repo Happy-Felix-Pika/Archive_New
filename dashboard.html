@@ -646,6 +646,7 @@
         </div>
         <button class="btn btn-ghost" onclick="pendingRefreshCurrentTab()" data-i18n="btn.refresh">↻ Оновити</button>
         <button class="btn btn-sm" data-admin id="btn-reject-near" onclick="rejectNearDuplicates()" style="display:none">⚡ Відхилити близькі</button>
+        <button class="btn btn-primary btn-sm" data-admin id="btn-approve-all" onclick="approveAllPending()" style="display:none" title="Зберегти всі файли з черги в теки авторів — нічого не видаляється">✓ Зберегти всі</button>
         <button class="btn btn-danger btn-sm" data-admin id="btn-reject-all" onclick="rejectAll()" style="display:none" data-i18n="pending.rejectall">✕ Відхилити всі</button>
         <button class="btn btn-danger btn-sm" data-admin id="btn-clear-dup" onclick="dupTabClearAll()" style="display:none" data-i18n="pending.clearalldup">🗑 Очистити список</button>
         <button class="btn btn-sm" data-admin id="btn-scan-all" onclick="dupScanWholeArchive()" style="display:none">🔎 Шукати по всьому архіву</button>
@@ -1017,7 +1018,7 @@
 
 <script src="/i18n.js"></script>
 <script src="/static/i18n.js?v=1"></script>
-<script src="/static/dashboard.js?v=106"></script>
+<script src="/static/dashboard.js?v=107"></script>
 <script src="/static/apps.js?v=9"></script>
 <script src="/static/access.js?v=2"></script>
 
