@@ -1935,6 +1935,7 @@ async function galExternalShow(idx) {
               ${item.source !== 'local' ? `<span class="badge" style="background:var(--accent2)">🔗 зовнішній</span>` : ''}
             </div>
             ${d.post_url ? `<a href="${d.post_url}" target="_blank" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
+            ${(d.source_links || []).map(l => /^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.site)}</a>` : '').join('')}
           </div>
           <div class="gallery-info-secondary">
             <span class="gallery-filename">${esc(d.filename)}</span>
@@ -2396,7 +2397,7 @@ async function galleryShow(idx) {
           ${d.source ? `<span class="badge badge-${d.source}">${d.source}</span>` : ''}
         </div>
         ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
-        ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.site)}</a>`).join('')}
+        ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}
       </div>
       <div class="gallery-info-secondary">
         <span class="gallery-filename" title="${esc(d.filename)}">${esc(d.filename)}</span>
@@ -6406,7 +6407,8 @@ async function catalogOverlayInfo(box) {
             title="${t('gal.favorite')}" onclick="catalogOverlayFav(${box.fileId})">${d.is_favorite ? '★' : '☆'}</span>
       ${d.artist ? `<span class="gallery-artist-name">${esc(d.artist)}</span>` : ''}
       ${d.source ? `<span class="badge badge-${esc(d.source)}">${esc(d.source)}</span>` : ''}
-      ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}`);
+      ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
+      ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}`);
   } catch {}
 }
 

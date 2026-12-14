@@ -83,6 +83,7 @@ def register(core):
     core.jobs.register("dup-auto-resolve", duplicates._auto_resolve)
     core.jobs.register("approve-all", duplicates._approve_all)
     core.events.add_filter("file.trash", _snapshot_for_trash)
+    core.events.add_filter("file.meta", duplicates._file_meta_alts)
     core.events.add_filter("stats.overview", _overview_stats)
     core.events.on("file.created", _on_file_created)
     core.events.on("file.restored", _restore_from_trash)

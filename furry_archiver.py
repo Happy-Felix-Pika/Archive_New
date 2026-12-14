@@ -703,6 +703,21 @@ class DatabaseTracker:
         except Exception as e:
             print(f"    ! не вдалось записати відмову {post_id}: {e}")
 
+    def add_alt_source(self, file_id, source, post_id, post_url):
+        """Посилання на копію з іншого сайту, яку не зберегли, — на збереженому файлі."""
+        if not file_id or not post_url:
+            return
+        try:
+            with self.db.cursor() as cur:
+                cur.execute("SELECT post_url FROM furry_posts WHERE file_id=%s", (file_id,))
+                own = cur.fetchone()
+                if own and own.get('post_url') == post_url:
+                    return
+                cur.execute("""INSERT IGNORE INTO duplicate_alt_sources (file_id, source, post_id, post_url)
+                               VALUES (%s,%s,%s,%s)""", (file_id, source, post_id, post_url))
+        except Exception as e:
+            print(f"    ! не вдалось запамʼятати інше джерело {post_id}: {e}")
+
     def artist_aliases(self, artist_id: int) -> list:
         """Інші назви автора (artist_aliases) — для пошуку на сайтах."""
         try:
@@ -2109,6 +2124,7 @@ class FurryArchiver:
                             self.tracker.link_pools(matched['id'], matched_artist_id,
                                                     [(pool_folder, pool_order)] + list(extra_pools), source)
                             self.tracker.add_rejected(artist_id, post_id, md5, pnum)
+                            self.tracker.add_alt_source(matched['id'], source, post_id, post_url)
                         print(f"    🔗 {matched_filename} — та сама робота й у пулі «{pool_folder}»"
                               f" (стор. {pool_order or '?'}), копію не зберігаю")
                         return f'cross_dup:{matched_filename}:{hamming_dist}'
@@ -2122,6 +2138,9 @@ class FurryArchiver:
                     if secondary and near and not pool_priority and not both_pools_differ:
                         os.remove(fpath)
                         self.tracker.add_rejected(artist_id, post_id, md5, pnum)
+                        if matched and not dry_run:
+                            # та сама робота з іншого сайту — посилання лишається на збереженій
+                            self.tracker.add_alt_source(matched['id'], source, post_id, post_url)
                         if matched and extra_pools and not dry_run:
                             self.tracker.link_pools(matched['id'], matched_artist_id, extra_pools, source)
                         return f'cross_dup:{matched_filename}:{hamming_dist}'
