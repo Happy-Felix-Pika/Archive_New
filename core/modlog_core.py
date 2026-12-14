@@ -74,6 +74,26 @@ def _undo_move(p):
     return f"повернуто {done}" + (f", не вдалося: {'; '.join(errors[:5])}" if errors else "")
 
 
+def _undo_folder_move(p):
+    from core.files_api import MoveError, move_folder
+    try:
+        move_folder(p["to"], posixpath.dirname(p["from"]), with_snapshots=False)
+    except MoveError as e:
+        raise UndoError(str(e))
+    restored = 0
+    db = _db()
+    try:
+        for it in p.get("items") or []:
+            if it.get("file_id") and it.get("snapshot"):
+                events.emit("file.state_restore", {"file_id": it["file_id"],
+                                                   "snapshot": it["snapshot"], "db": db})
+                restored += 1
+        db.commit()
+    finally:
+        db.close()
+    return "теку повернуто на місце"
+
+
 def _undo_mkdir(p):
     from core.storage_api import get_storage
     st = get_storage()
@@ -204,6 +224,7 @@ def register_all():
     modlog.register("file.trash",    _undo_trash,         "Видалив у кошик")
     modlog.register("folder.trash",  _undo_trash,         "Видалив теку в кошик")
     modlog.register("file.move",     _undo_move,          "Перемістив")
+    modlog.register("folder.move",   _undo_folder_move,   "Перемістив теку")
     modlog.register("folder.create", _undo_mkdir,         "Створив теку")
     modlog.register("trash.restore", _undo_trash_restore, "Відновив з кошика")
     modlog.register("trash.restore_folder", _undo_trash_restore_folder, "Відновив теку з кошика")

@@ -236,6 +236,19 @@ def _folder_delete_check(problems, rel_path, db, **_):
     return problems
 
 
+def _folder_move_check(problems, rel_path, db, **_):
+    """Теку автора цілком не переносимо: на неї вказує автор (artists.folder_name)."""
+    if "/" in rel_path.strip("/"):
+        return problems
+    with db.cursor() as cur:
+        cur.execute("SELECT artist_name FROM artists WHERE folder_name=%s", (rel_path.strip("/"),))
+        row = cur.fetchone()
+    if row:
+        problems.append(f"Це тека автора «{row['artist_name']}» — її не переносять. "
+                        f"Підтеки й окремі файли з неї переносити можна.")
+    return problems
+
+
 def _on_file_moved(payload):
     """Файл переїхав у каталозі — автор і підпапка тепер за новою текою."""
     db = payload["db"]
@@ -290,8 +303,13 @@ def _upload_plan(plan, form, md5, db, **_):
                         (folder, folder[1:]))
             artist_id = cur.lastrowid
     db.commit()
-    plan["folder"] = folder
-    plan["furry"] = {"artist_id": artist_id, "post_id": f"manual_{md5[:16]}"}
+    # Вказали ще й теку — це підтека в теці автора (напр. серія). Раніше тека
+    # мовчки ігнорувалась, і все лилось у корінь теки автора.
+    sub = "/".join(p.strip() for p in (plan.get("folder") or "").replace("\\", "/").split("/") if p.strip())
+    if sub == folder or sub.startswith(folder + "/"):
+        sub = sub[len(folder):].strip("/")       # уже вказали повний шлях «@автор/…»
+    plan["folder"] = f"{folder}/{sub}" if sub else folder
+    plan["furry"] = {"artist_id": artist_id, "post_id": f"manual_{md5[:16]}", "subfolder": sub or None}
     return plan
 
 
@@ -452,6 +470,7 @@ def register(core):
     core.events.add_filter("file.move_check", _move_check)
     core.events.on("file.moved", _on_file_moved)
     core.events.add_filter("folder.delete_check", _folder_delete_check)
+    core.events.add_filter("folder.move_check", _folder_move_check)
     # журнал модераторів: відміна дій furry і повернення стану при відміні переміщення
     core.events.on("file.state_restore", _state_restore)
     from core import modlog

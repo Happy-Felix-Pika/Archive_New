@@ -697,3 +697,16 @@ span.reg-code[onclick]{cursor:pointer}
     margin-top: 8px; scrollbar-width: thin;
   }
 }
+
+/* ── Каталог: прогрес довгих дій ─────────────────────────────────── */
+.catalog-progress{display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:300;min-width:320px;max-width:90vw;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;box-shadow:0 6px 24px rgba(0,0,0,.45);font-size:13px}
+.catalog-progress .cp-row{display:flex;align-items:center;gap:10px}
+.catalog-progress .cp-text{flex:1}
+.catalog-progress .cp-time{color:var(--muted);font-family:var(--mono);font-size:11px}
+.catalog-progress .cp-spin{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cpspin .8s linear infinite;flex:none}
+@keyframes cpspin{to{transform:rotate(360deg)}}
+.catalog-progress .cp-bar{height:4px;background:var(--surface2);border-radius:2px;margin-top:8px;overflow:hidden;position:relative}
+.catalog-progress .cp-bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.catalog-progress .cp-bar.indet i{width:35%!important;position:absolute;animation:cpind 1.2s ease-in-out infinite}
+@keyframes cpind{0%{left:-35%}100%{left:100%}}
+.catalog-item{user-select:none}

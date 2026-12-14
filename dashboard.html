@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css?v=74">
+<link rel="stylesheet" href="/static/dashboard.css?v=75">
 <script src="https://unpkg.com/@ruffle-rs/ruffle"></script>
 </head>
 <body>
@@ -504,7 +504,7 @@
                    style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--text);font-family:var(--mono);font-size:12px">
           </div>
           <div id="upload-folder-row">
-            <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">Тека (необов'язково)</label>
+            <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px">Тека (необов'язково; якщо вказано автора — це підтека в його теці, напр. назва серії)</label>
             <input type="text" id="upload-folder-input" placeholder="напр. Документи/2026 — порожньо = корінь архіву"
                    style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:13px;outline:none">
           </div>
@@ -580,7 +580,7 @@
       <div id="catalog-actions" class="catalog-actions" style="display:none">
         <span id="catalog-sel-count"></span>
         <button class="btn btn-ghost btn-sm" onclick="catalogCreateFolder()" title="Створити теку тут">📁＋ Нова тека</button>
-        <button class="btn btn-ghost btn-sm" onclick="catalogSelectAll()" title="Обрати всі файли в теці (Ctrl/⌘-клік — по одному)">☑ Усі</button>
+        <button class="btn btn-ghost btn-sm" onclick="catalogSelectAll()" title="Обрати все в теці (Ctrl/⌘-клік — по одному, Shift-клік — діапазон)">☑ Усі</button>
         <button class="btn btn-ghost btn-sm" data-needs-selection onclick="catalogMoveSelected()">➜ Перемістити</button>
         <button class="btn btn-ghost btn-sm" data-needs-selection style="color:var(--red)" onclick="catalogDeleteSelected()">🗑 У кошик</button>
         <button class="btn btn-ghost btn-sm" data-needs-selection onclick="catalogClearSelection()">✕ Зняти вибір</button>
@@ -1017,7 +1017,7 @@
 
 <script src="/i18n.js"></script>
 <script src="/static/i18n.js?v=1"></script>
-<script src="/static/dashboard.js?v=105"></script>
+<script src="/static/dashboard.js?v=106"></script>
 <script src="/static/apps.js?v=9"></script>
 <script src="/static/access.js?v=2"></script>
 
