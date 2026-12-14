@@ -348,6 +348,86 @@ def move_path(src_rel: str, dst_folder: str) -> str:
         db.close()
 
 
+def is_folder(rel: str) -> bool:
+    """Чи це тека (а не файл) у сховищі."""
+    from core.storage_api import get_storage
+    st = get_storage()
+    return bool(rel) and st.exists(rel) and st.size(rel) is None
+
+
+def move_folder(src_rel: str, dst_folder: str, with_snapshots: bool = True) -> dict:
+    """
+    Перемістити теку src_rel разом з усім вмістом у теку dst_folder ('' — корінь).
+
+    У сховищі тека переїжджає одним махом, а в базі — кожен файл під нею
+    отримує новий rel_path, і застосунки отримують ту саму подію
+    'file.moved', що й при переміщенні окремого файлу (furry: автор, пул).
+    Перевірки ('folder.move_check' для самої теки й 'file.move_check' для
+    кожного файлу) — ДО того, як щось зрушити: або переїжджає все, або нічого.
+
+    Повертає {"to": новий шлях, "items": [{from,to,file_id,snapshot}]}.
+    """
+    from core import events
+    from core.storage_api import get_storage
+
+    src_rel = src_rel.strip("/")
+    dst_folder = (dst_folder or "").strip("/")
+    name = src_rel.rsplit("/", 1)[-1]
+    dst_rel = f"{dst_folder}/{name}" if dst_folder else name
+    if dst_rel == src_rel:
+        return {"to": src_rel, "items": []}
+    if dst_folder == src_rel or dst_folder.startswith(src_rel + "/"):
+        raise MoveError("Не можна перемістити теку саму в себе")
+
+    storage = get_storage()
+    if not is_folder(src_rel):
+        raise MoveError("Теку не знайдено")
+    if storage.exists(dst_rel):
+        raise MoveError(f"У «{dst_folder or 'корені'}» уже є «{name}»")
+
+    db = get_db()
+    try:
+        problems = events.apply_filters("folder.move_check", [], rel_path=src_rel,
+                                        new_rel=dst_rel, db=db) or []
+        if problems:
+            raise MoveError(" ".join(problems))
+
+        rows = qq(db, "SELECT id, rel_path FROM files WHERE storage_id='default' AND rel_path LIKE %s",
+                  (src_rel.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%",))
+        plan = []
+        for r in rows:
+            new = dst_rel + r["rel_path"][len(src_rel):]
+            probs = events.apply_filters("file.move_check", [], file_id=r["id"],
+                                         old_rel=r["rel_path"], new_rel=new, db=db) or []
+            if probs:
+                raise MoveError(f"«{r['rel_path'].rsplit('/', 1)[-1]}»: {' '.join(probs)}")
+            snap = None
+            if with_snapshots and len(rows) <= 2000:
+                snap = events.apply_filters("file.trash", {}, file_id=r["id"], db=db) or {}
+            plan.append({"from": r["rel_path"], "to": new, "file_id": r["id"], "snapshot": snap})
+
+        if not storage.move(src_rel, dst_rel):
+            raise MoveError("Не вдалося перемістити теку у сховищі")
+        try:
+            with db.cursor() as cur:
+                for it in plan:
+                    cur.execute("UPDATE files SET rel_path=%s WHERE id=%s", (it["to"], it["file_id"]))
+                    events.emit("file.moved", {"file_id": it["file_id"], "old_rel": it["from"],
+                                               "new_rel": it["to"], "db": db})
+            events.emit("folder.moved", {"old_rel": src_rel, "new_rel": dst_rel, "db": db})
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            try:
+                storage.move(dst_rel, src_rel)
+            except Exception as e2:
+                print(f"  ⚠ Переміщення теки: не вдалося повернути {dst_rel} → {src_rel}: {e2}")
+            raise MoveError(f"Помилка бази ({e}) — теку повернуто на місце.")
+        return {"to": dst_rel, "items": plan}
+    finally:
+        db.close()
+
+
 def _storage_is_local():
     from core.storage import get_storage_mode
     return get_storage_mode() == "local"

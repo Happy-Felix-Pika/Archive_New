@@ -338,9 +338,23 @@ def api_catalog_move():
     if dest is None:
         return jsonify({"error": "Недопустима тека призначення"}), 400
     from core import events, modlog
-    from core.files_api import find_file_by_path
+    from core.files_api import find_file_by_path, is_folder, move_folder
     done, errors, items = [], [], []
     for p in paths:
+        if is_folder(p):
+            # тека — разом з усім вмістом; у журналі окремим записом, щоб
+            # відміна повернула всю теку, а не розкидала файли
+            try:
+                res = move_folder(p, dest)
+                done.append({"from": p, "to": res["to"], "folder": True})
+                if res["to"] != p:
+                    modlog.record("folder.move", f"{p} → {dest or 'корінь'} ({len(res['items'])} файл(ів))",
+                                  {"from": p, "to": res["to"], "items": res["items"]})
+            except MoveError as e:
+                errors.append({"path": p, "error": str(e)})
+            except Exception as e:
+                errors.append({"path": p, "error": str(e)})
+            continue
         try:
             # знімок даних застосунків (автор, пул, сторінка) — щоб відміна
             # повернула їх, а не лише сам файл

@@ -5478,6 +5478,7 @@ function catalogThumbFailed(img) {
 async function catalogLoad(path = '') {
   if ((path || '') !== _catalogPath) {
     _catalogSelected.clear();
+    _catalogLastIdx = null;
     // пошук стосувався попередньої теки — у новій починаємо з чистого
     const qi = document.getElementById('catalog-search');
     if (qi) qi.value = '';
@@ -5501,7 +5502,7 @@ async function catalogLoad(path = '') {
       ...d.files.map(f => ({...f, type:'file'})),
     ];
     // вибране, якого вже немає в теці (перемістили/видалили), — прибираємо
-    const names = new Set(_catalogItems.filter(i => i.type === 'file').map(i => i.name));
+    const names = new Set(_catalogItems.map(i => i.name));
     [..._catalogSelected].forEach(n => { if (!names.has(n)) _catalogSelected.delete(n); });
     catalogRender();
   } catch (e) {
@@ -5589,8 +5590,11 @@ function catalogRender() {
       const accessBtn = (isRoot && _catalogSource === 'local' && _currentUser?.is_admin)
         ? `<span class="catalog-access-toggle" data-folder="${esc(item.name)}"
              title="Кому видно цю папку"
-             style="position:absolute;top:6px;left:6px;font-size:14px;cursor:pointer;opacity:.5">🔑</span>`
+             style="position:absolute;top:6px;left:${_catalogCanEdit() ? 32 : 6}px;font-size:14px;cursor:pointer;opacity:.5">🔑</span>`
         : '';
+      const fSelected = _catalogSelected.has(item.name);
+      const fCheck = _catalogCanEdit()
+        ? `<span class="catalog-check${fSelected ? ' on' : ''}" title="Обрати (Shift — діапазон)">${fSelected ? '✓' : ''}</span>` : '';
       const folderPath = _catalogPath ? `${_catalogPath}/${item.name}` : item.name;
       const delBtn = _catalogCanEdit()
         ? `<span class="catalog-folder-del" title="Видалити теку (файли — у кошик)">🗑</span>` : '';
@@ -5601,7 +5605,8 @@ function catalogRender() {
       const dirFav = _favFolders.has(_favKey(_catalogSource, folderPath));
       const starBtn = `<span class="catalog-dir-star${dirFav ? ' on' : ''}" data-fav-dir="${esc(folderPath)}" style="left:${heartBtn ? 30 : 8}px"
           title="${dirFav ? 'Улюблена тека — клік, щоб прибрати' : 'Додати теку в улюблені'}">${dirFav ? '★' : '☆'}</span>`;
-      return `<div class="catalog-item${favOn || dirFav ? ' catalog-fav' : ''}" data-idx="${idx}" data-drop-folder="${esc(folderPath)}" style="position:relative;${isExcluded?'opacity:.55':''}">
+      return `<div class="catalog-item${favOn || dirFav ? ' catalog-fav' : ''}${fSelected ? ' selected' : ''}" data-idx="${idx}" data-drop-folder="${esc(folderPath)}" ${_catalogCanEdit() ? 'draggable="true"' : ''} style="position:relative;${isExcluded?'opacity:.55':''}">
+        ${fCheck}
         ${excludeBtn}
         ${accessBtn}
         ${delBtn}
@@ -5634,7 +5639,7 @@ function catalogRender() {
     const canEdit = _catalogCanEdit();
     const selected = _catalogSelected.has(item.name);
     const check = canEdit
-      ? `<span class="catalog-check${selected ? ' on' : ''}" title="Обрати">${selected ? '✓' : ''}</span>`
+      ? `<span class="catalog-check${selected ? ' on' : ''}" title="Обрати (Shift — діапазон)">${selected ? '✓' : ''}</span>`
       : '';
     const favMark = item.id
       ? `<span class="catalog-fav-toggle${item.is_favorite ? ' on' : ''}" data-fav-file="${item.id}" title="${t('gal.favorite')}">${item.is_favorite ? '★' : '☆'}</span>`
@@ -5687,11 +5692,17 @@ document.getElementById('catalog-grid')?.addEventListener('click', e => {
   const idx  = parseInt(box.dataset.idx, 10);
   const item = _catalogRenderItems[idx];
   if (!item) return;
-  // Вибір: галочка, або Ctrl/⌘-клік по файлу
-  if (item.type === 'file' && _catalogCanEdit() &&
-      (e.target.closest('.catalog-check') || e.ctrlKey || e.metaKey)) {
+  // Вибір (файли й теки): галочка, Ctrl/⌘-клік — по одному,
+  // Shift-клік — усе від попереднього кліку до цього
+  if (_catalogCanEdit() && (e.target.closest('.catalog-check') || e.ctrlKey || e.metaKey || e.shiftKey)) {
     e.stopPropagation();
-    catalogToggleSelect(item.name);
+    e.preventDefault();
+    if (e.shiftKey && _catalogLastIdx != null && _catalogRenderItems[_catalogLastIdx]) {
+      catalogSelectRange(_catalogLastIdx, idx);
+    } else {
+      catalogToggleSelect(item.name);
+    }
+    _catalogLastIdx = idx;
     return;
   }
   if (item.type === 'folder') {
@@ -5783,7 +5794,8 @@ function catalogOpenFile(url, clickedExt) {
 // а він міняє і сховище, і базу: видалення — у кошик, переміщення — з новим
 // шляхом файлу в БД, тож «Арти» й архіватор далі бачать файл на новому місці.
 
-const _catalogSelected = new Set();   // імена файлів у поточній теці
+const _catalogSelected = new Set();   // імена файлів і тек у поточній теці
+let _catalogLastIdx = null;           // останній клік вибору — початок діапазону для Shift
 
 function _catalogCanEdit() {
   return _catalogSource === 'local' && canModerate();
@@ -5800,8 +5812,19 @@ function catalogToggleSelect(name) {
   catalogUpdateActionBar();
 }
 
+function catalogSelectRange(from, to) {
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  // діапазон вмикаємо (як у провіднику), а не перемикаємо кожен
+  for (let i = a; i <= b; i++) {
+    const it = _catalogRenderItems[i];
+    if (it) _catalogSelected.add(it.name);
+  }
+  catalogRender();
+  catalogUpdateActionBar();
+}
+
 function catalogSelectAll() {
-  const visible = (_catalogRenderItems || []).filter(i => i.type === 'file').map(i => i.name);
+  const visible = (_catalogRenderItems || []).map(i => i.name);
   const allOn = visible.length && visible.every(n => _catalogSelected.has(n));
   if (allOn) visible.forEach(n => _catalogSelected.delete(n));
   else visible.forEach(n => _catalogSelected.add(n));
@@ -5811,6 +5834,7 @@ function catalogSelectAll() {
 
 function catalogClearSelection() {
   _catalogSelected.clear();
+  _catalogLastIdx = null;
   catalogRender();
   catalogUpdateActionBar();
 }
@@ -5837,41 +5861,121 @@ function _catalogShowResult(d, verb) {
   }
 }
 
+// ── Прогрес довгих дій (видалення, переміщення) ─────────────────────────
+//  Раніше після «У кошик» нічого не відбувалось на екрані, поки сервер
+//  розбирав сотні файлів, — виглядало, ніби все зависло.
+let _catProgT0 = 0, _catProgTimer = null;
+
+function catalogProgress(text, done = null, total = null) {
+  let el = document.getElementById('catalog-progress');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'catalog-progress';
+    el.className = 'catalog-progress';
+    el.innerHTML = '<div class="cp-row"><span class="cp-spin"></span><span class="cp-text"></span><span class="cp-time"></span></div><div class="cp-bar"><i></i></div>';
+    document.body.appendChild(el);
+  }
+  if (!_catProgTimer) {
+    _catProgT0 = Date.now();
+    _catProgTimer = setInterval(() => {
+      const s = Math.round((Date.now() - _catProgT0) / 1000);
+      el.querySelector('.cp-time').textContent = s >= 2 ? `${s} с` : '';
+    }, 500);
+  }
+  el.querySelector('.cp-text').textContent = text;
+  const bar = el.querySelector('.cp-bar');
+  if (total) {
+    bar.classList.remove('indet');
+    bar.querySelector('i').style.width = `${Math.round(100 * (done || 0) / total)}%`;
+  } else {
+    bar.classList.add('indet');
+    bar.querySelector('i').style.width = '';
+  }
+  el.style.display = 'block';
+  document.querySelectorAll('#catalog-actions button').forEach(b => b.disabled = true);
+}
+
+function catalogProgressDone() {
+  clearInterval(_catProgTimer); _catProgTimer = null;
+  const el = document.getElementById('catalog-progress');
+  if (el) el.style.display = 'none';
+  document.querySelectorAll('#catalog-actions button').forEach(b => b.disabled = false);
+}
+
+function _catalogWhat(paths) {
+  if (paths.length === 1) return `«${paths[0].split('/').pop()}»`;
+  const names = new Set(paths.map(p => p.split('/').pop()));
+  const dirs = _catalogItems.filter(i => i.type === 'folder' && names.has(i.name)).length;
+  const files = paths.length - dirs;
+  return [files ? `${files} файл(ів)` : '', dirs ? `${dirs} тек(у)` : ''].filter(Boolean).join(' і ');
+}
+
 async function catalogDeletePaths(paths) {
   if (!paths.length) return false;
-  const what = paths.length === 1 ? `«${paths[0].split('/').pop()}»` : `${paths.length} файл(ів)`;
-  if (!confirm(`Перемістити ${what} у кошик?\nЗвідти можна відновити разом з тегами й автором.`)) return false;
+  const dirNames = new Set(_catalogItems.filter(i => i.type === 'folder').map(i => i.name));
+  const inThisDir = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') === _catalogPath;
+  const folders = paths.filter(p => inThisDir(p) && dirNames.has(p.split('/').pop()));
+  const files = paths.filter(p => !folders.includes(p));
+  const what = _catalogWhat(paths);
+  if (!confirm(`Перемістити ${what} у кошик?${folders.length ? '\nТеки — разом з усім, що в них.' : ''}\nЗвідти можна відновити разом з тегами й автором.`)) return false;
+
+  const res = { done: [], errors: [] };
+  const CHUNK = 25;
   try {
-    const d = await fetch(`${API}/api/catalog/delete`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ paths })
-    }).then(r => r.json());
-    if (d.error) { toast(d.error, 'err'); return false; }
-    _catalogShowResult(d, 'У кошику');
-    await catalogLoad(_catalogPath);
-    return (d.done || []).length > 0;
+    for (let i = 0; i < files.length; i += CHUNK) {
+      catalogProgress(`У кошик: ${i} з ${files.length} файл(ів)…`, i, files.length + folders.length);
+      const d = await fetch(`${API}/api/catalog/delete`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ paths: files.slice(i, i + CHUNK) })
+      }).then(r => r.json());
+      if (d.error) { res.errors.push(...files.slice(i, i + CHUNK).map(p => ({ path: p, error: d.error }))); continue; }
+      res.done.push(...(d.done || [])); res.errors.push(...(d.errors || []));
+    }
+    for (let j = 0; j < folders.length; j++) {
+      const p = folders[j];
+      catalogProgress(`Видаляю теку «${p.split('/').pop()}» (${j + 1} з ${folders.length})…`,
+                      files.length + j, files.length + folders.length);
+      const r = await fetch(`${API}/api/catalog/delete-folder`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ path: p })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok && d.error) res.errors.push({ path: p, error: d.error });
+      else { res.done.push(p); (d.errors || []).forEach(e => res.errors.push(e)); }
+    }
   } catch {
     toast('Помилка мережі', 'err');
-    return false;
+  } finally {
+    catalogProgressDone();
   }
+  _catalogShowResult(res, 'У кошику');
+  await catalogLoad(_catalogPath);
+  return res.done.length > 0;
 }
 
 async function catalogMovePaths(paths, dest) {
   if (!paths.length) return false;
   dest = (dest || '').replace(/\\/g, '/').split('/').map(s => s.trim()).filter(Boolean).join('/');
+  const res = { done: [], errors: [] };
+  const CHUNK = 25;
   try {
-    const d = await fetch(`${API}/api/catalog/move`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ paths, dest })
-    }).then(r => r.json());
-    if (d.error) { toast(d.error, 'err'); return false; }
-    _catalogShowResult(d, `Переміщено в «${dest || 'корінь'}»`);
-    await catalogLoad(_catalogPath);
-    return (d.done || []).length > 0;
+    for (let i = 0; i < paths.length; i += CHUNK) {
+      catalogProgress(`Переміщую в «${dest || 'корінь'}»: ${i} з ${paths.length}…`, i, paths.length);
+      const d = await fetch(`${API}/api/catalog/move`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ paths: paths.slice(i, i + CHUNK), dest })
+      }).then(r => r.json());
+      if (d.error) { res.errors.push(...paths.slice(i, i + CHUNK).map(p => ({ path: p, error: d.error }))); continue; }
+      res.done.push(...(d.done || [])); res.errors.push(...(d.errors || []));
+    }
   } catch {
     toast('Помилка мережі', 'err');
-    return false;
+  } finally {
+    catalogProgressDone();
   }
+  _catalogShowResult(res, `Переміщено в «${dest || 'корінь'}»`);
+  await catalogLoad(_catalogPath);
+  return res.done.length > 0;
 }
 
 async function catalogCreateFolder() {
@@ -5904,7 +6008,9 @@ async function catalogDeleteFolder(path) {
       ? `Видалити теку «${name}»?\n\n${pre.d.files} файл(ів) усередині (з підтеками) підуть у кошик — звідти їх можна відновити. Сама тека зникне.`
       : `Видалити порожню теку «${name}»?`;
     if (!confirm(msg)) return;
-    const res = await call({ path });
+    catalogProgress(`Видаляю теку «${name}»${pre.d.files ? ` (${pre.d.files} файл(ів))` : ''}…`);
+    let res;
+    try { res = await call({ path }); } finally { catalogProgressDone(); }
     if (!res.ok && res.d.error) { alert(res.d.error); return; }
     const errs = res.d.errors || [];
     if (errs.length) {
@@ -5939,7 +6045,7 @@ function catalogShowMoveModal(paths) {
   if (!paths.length) return;
   _catalogMovePaths = paths;
   document.getElementById('catalog-move-title').textContent =
-    paths.length === 1 ? `Перемістити «${paths[0].split('/').pop()}»` : `Перемістити ${paths.length} файл(ів)`;
+    `Перемістити ${_catalogWhat(paths)}`;
   document.getElementById('catalog-move-modal').style.display = 'flex';
   catalogMoveBrowse(_catalogPath);
 }
@@ -6015,8 +6121,8 @@ function _catalogDropFolderOf(el) {
     const box = e.target.closest('.catalog-item');
     if (!box || !_catalogCanEdit()) return;
     const item = _catalogRenderItems[parseInt(box.dataset.idx, 10)];
-    if (!item || item.type !== 'file') { e.preventDefault(); return; }
-    // тягнемо обрану плитку — разом з усіма обраними; інакше лише її
+    if (!item) { e.preventDefault(); return; }
+    // тягнемо обрану плитку (файл чи теку) — разом з усіма обраними; інакше лише її
     const names = _catalogSelected.has(item.name) ? [..._catalogSelected] : [item.name];
     e.dataTransfer.setData(CATALOG_DND_TYPE, JSON.stringify(names.map(_catalogJoin)));
     e.dataTransfer.effectAllowed = 'move';
@@ -6057,8 +6163,9 @@ function _catalogDropFolderOf(el) {
       if (folder === null) return;
       let paths = [];
       try { paths = JSON.parse(e.dataTransfer.getData(CATALOG_DND_TYPE) || '[]'); } catch {}
-      // у ту саму теку — нічого не робимо
-      paths = paths.filter(p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') !== folder);
+      // у ту саму теку — нічого не робимо; теку саму в себе — теж
+      paths = paths.filter(p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') !== folder
+                                && folder !== p && !folder.startsWith(p + '/'));
       if (paths.length) catalogMovePaths(paths, folder);
       return;
     }
