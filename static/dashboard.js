@@ -1937,7 +1937,7 @@ async function galExternalShow(idx) {
             <div class="gallery-info-links">
               ${d.post_url ? `<a href="${d.post_url}" target="_blank" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
               ${(d.source_links || []).length ? `<span class="gallery-info-also">також:</span>` : ''}
-              ${(d.source_links || []).map(l => /^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.site)}</a>` : '').join('')}
+              ${(d.source_links || []).map(l => /^https?:\/\//.test(l.url || '') ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${esc(l.label || l.site)}</a>` : '').join('')}
             </div>
           </div>
           <div class="gallery-info-secondary">
@@ -2402,7 +2402,7 @@ async function galleryShow(idx) {
         <div class="gallery-info-links">
           ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
           ${(d.source_links || []).length ? `<span class="gallery-info-also" title="Та сама робота на інших сайтах">також:</span>` : ''}
-          ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}
+          ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.label || l.site)}</a>`).join('')}
         </div>
       </div>
       <div class="gallery-info-secondary">
@@ -6414,7 +6414,7 @@ async function catalogOverlayInfo(box) {
       ${d.artist ? `<span class="gallery-artist-name">${esc(d.artist)}</span>` : ''}
       ${d.source ? `<span class="badge badge-${esc(d.source)}">${esc(d.source)}</span>` : ''}
       ${d.post_url ? `<a href="${esc(d.post_url)}" target="_blank" rel="noopener" class="gallery-info-link">↗ ${t('gal.original')}</a>` : ''}
-      ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.site)}</a>`).join('')}`);
+      ${(d.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="gallery-info-link" title="Та сама робота на іншому сайті">↗ ${esc(l.label || l.site)}</a>`).join('')}`);
   } catch {}
 }
 

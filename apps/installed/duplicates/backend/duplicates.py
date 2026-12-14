@@ -143,9 +143,13 @@ def _file_meta_alts(data, file_id, db, **_):
         return data
     links = list(data.get("source_links") or [])
     seen = {data.get("post_url")} | {l.get("url") for l in links}
+    import re as _re
     for r in rows:
         if r["post_url"] not in seen:
-            links.append({"site": r["source"] or "джерело", "url": r["post_url"]})
+            # номер поста — щоб «↗ e621 #4521 ↗ e621 #4530» розрізнялись
+            m = _re.search(r"/(\d+)[^/]*$", (r["post_url"] or "").split("?")[0].split("#")[0].rstrip("/"))
+            site = r["source"] or "джерело"
+            links.append({"site": site, "url": r["post_url"], "label": f"{site} #{m.group(1)}" if m else site})
             seen.add(r["post_url"])
     if links:
         data["source_links"] = links
