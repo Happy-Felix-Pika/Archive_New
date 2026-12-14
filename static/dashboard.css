@@ -710,3 +710,8 @@ span.reg-code[onclick]{cursor:pointer}
 .catalog-progress .cp-bar.indet i{width:35%!important;position:absolute;animation:cpind 1.2s ease-in-out infinite}
 @keyframes cpind{0%{left:-35%}100%{left:100%}}
 .catalog-item{user-select:none}
+
+/* ── Дублікати / черга: дія в процесі ───────────────────────────── */
+.cp-spin{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:cpspin .8s linear infinite;flex:none}
+.dup-busy{opacity:.6;pointer-events:none;transition:opacity .15s}
+.dup-busy .review-header-actions button{cursor:wait}

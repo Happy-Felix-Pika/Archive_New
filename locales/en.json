@@ -1730,5 +1730,11 @@
  "Підключених архівів немає — підключити можна в «Коди допуску» → «🔗 Підключені архіви»": "No connected archives — connect one in «Access codes» → «🔗 Connected archives»",
  "перевірено {0}": "checked {0}",
  "ще не перевіряли": "not checked yet",
- "Остання особиста перевірка на дублікати (кнопка на сторінці автора)": "Last manual duplicate check (button on the artist page)"
+ "Остання особиста перевірка на дублікати (кнопка на сторінці автора)": "Last manual duplicate check (button on the artist page)",
+ "Видаляю…": "Deleting…",
+ "Зберігаю…": "Saving…",
+ "Замінюю…": "Replacing…",
+ "Відхиляю…": "Rejecting…",
+ "Цей файл уже розібрано": "This file has already been handled",
+ "Перемістити цей файл у кошик? Звідти його можна відновити.": "Move this file to the trash? It can be restored from there."
 }
