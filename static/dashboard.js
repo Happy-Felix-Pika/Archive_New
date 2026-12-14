@@ -325,7 +325,8 @@ async function loadArtists() {
   const data = await fetch(`${API}/api/artists?sort=${_artistsSort}`).then(r => r.json()).catch(() => []);
   _lastArtistsData = data;
   document.getElementById('artists-tbody').innerHTML = (Array.isArray(data) ? data : []).map(a => `<tr data-artist-row-id="${a.id}" data-artist-row-name="${esc(a.artist_name)}"${a.is_fav ? ' class="fav-artist-row"' : ''}>
-    <td style="font-weight:500;cursor:pointer">${favArtistHeart(a.is_fav, `data-fav-artist="${a.id}"`)} ${esc(a.artist_name)}${(a.aliases || []).length ? `<div class="muted" style="font-size:11px;font-weight:400" title="Інші назви автора">також: ${esc(a.aliases.join(', '))}</div>` : ''}</td>
+    <td style="font-weight:500;cursor:pointer">${favArtistHeart(a.is_fav, `data-fav-artist="${a.id}"`)} ${esc(a.artist_name)}${(a.aliases || []).length ? `<div class="muted" style="font-size:11px;font-weight:400" title="Інші назви автора">також: ${esc(a.aliases.join(', '))}</div>` : ''}
+      <div style="font-size:10.5px;font-weight:400;color:var(--muted)" title="Остання особиста перевірка на дублікати (кнопка на сторінці автора)">🔍 ${a.last_dup_check ? `перевірено ${fmtDate(a.last_dup_check)}` : 'ще не перевіряли'}</div></td>
     <td style="color:var(--muted)">${esc(a.folder_name)}</td>
     <td><span class="badge badge-e621">${a.e621_files}</span></td>
     <td><span class="badge badge-inkbunny">${a.ib_files}</span></td>

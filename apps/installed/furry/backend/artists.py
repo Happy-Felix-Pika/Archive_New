@@ -138,6 +138,14 @@ def api_artists():
         visible = _viewer_visible()
         if visible is not None:
             rows = [r for r in rows if r["folder_name"] in visible]
+        # Остання особиста перевірка на дублікати — свіжа з бази, не з кешу:
+        # її пише фоновий процес, який кеш авторів не скидає
+        try:
+            checks = {r["id"]: r["last_dup_check"] for r in
+                      qq(get_db(), "SELECT id, last_dup_check FROM artists WHERE last_dup_check IS NOT NULL")}
+        except Exception:
+            checks = {}
+        rows = [dict(r, last_dup_check=checks[r["id"]].isoformat() if checks.get(r["id"]) else None) for r in rows]
         if tag_ids:
             keep = _artists_with_tags(tag_ids)
             rows = [r for r in rows if r["id"] in keep]

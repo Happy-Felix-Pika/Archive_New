@@ -3011,6 +3011,14 @@ class FurryArchiver:
             if closest_dist > self.tracker.phash_threshold:
                 print(f"    Це ВИЩЕ порогу — тому й не зафіксовано як дублікат. Якщо на вигляд це той самий "
                       f"арт (інша якість/стиснення), можна тимчасово підняти поріг у Конфізі і повторити скан.")
+        if artist_id and not subfolder:
+            # особиста перевірка автора завершилась — запамʼятати коли (вкладка «Автори»)
+            try:
+                with self.db.cursor() as cur:
+                    cur.execute("UPDATE artists SET last_dup_check=NOW() WHERE id=%s", (artist_id,))
+                self.db.commit()
+            except Exception as e:
+                print(f"  ⚠ Не вдалося записати час перевірки: {e}")
         if total_dupes:
             print(f"\n✓ Разом {total_dupes} пар(и) чекають на рішення — переглянь список на сторінці автора.")
         print("Переглянь і виріши в дашборді — нічого не видалено автоматично.\n")
