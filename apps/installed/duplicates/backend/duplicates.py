@@ -89,6 +89,69 @@ def _matched_file(db, row: dict) -> dict | None:
              (row["matched_post_id"], row["matched_filename"], folder))
 
 
+# ── «Де ще є ця робота» (duplicate_alt_sources) ────────────────────────────
+
+def _add_alt(cur, file_id, source, post_id, post_url):
+    """Запамʼятати на збереженому файлі посилання на копію, яку відкинули/видалили."""
+    if not file_id or not post_url:
+        return
+    try:
+        cur.execute("SELECT post_url FROM furry_posts WHERE file_id=%s", (file_id,))
+        own = cur.fetchone()
+        if own and own.get("post_url") == post_url:
+            return
+        cur.execute("""INSERT IGNORE INTO duplicate_alt_sources (file_id, source, post_id, post_url)
+                       VALUES (%s,%s,%s,%s)""", (file_id, source, post_id, post_url))
+    except Exception as e:
+        print(f"  ⚠ Не вдалося запамʼятати інше джерело: {e}")
+
+
+def _post_of(cur, file_id) -> dict | None:
+    cur.execute("SELECT source, post_id, post_url FROM furry_posts WHERE file_id=%s", (file_id,))
+    return cur.fetchone()
+
+
+def _inherit_alts(cur, from_id, to_id, from_post: dict | None):
+    """Файл from_id іде геть, to_id лишається: його джерело й «інші джерела» — до to_id."""
+    if from_post:
+        _add_alt(cur, to_id, from_post.get("source"), from_post.get("post_id"), from_post.get("post_url"))
+    try:
+        cur.execute("SELECT source, post_id, post_url FROM duplicate_alt_sources WHERE file_id=%s", (from_id,))
+        for r in cur.fetchall():
+            _add_alt(cur, to_id, r["source"], r["post_id"], r["post_url"])
+    except Exception:
+        pass
+
+
+def _alt_for_pending(db, cur, row):
+    """Відхилили новий файл з черги — його посилання лишається на збереженому."""
+    try:
+        m = _matched_file(db, row)
+    except Exception:
+        m = None
+    if m:
+        _add_alt(cur, m["id"], row.get("source"), row.get("post_id"), row.get("post_url"))
+
+
+def _file_meta_alts(data, file_id, db, **_):
+    """Картка файлу: «↗ e621 · ↗ inkbunny» — де ще є ця робота."""
+    try:
+        with db.cursor() as cur:
+            cur.execute("SELECT source, post_url FROM duplicate_alt_sources WHERE file_id=%s ORDER BY id", (file_id,))
+            rows = cur.fetchall()
+    except Exception:
+        return data
+    links = list(data.get("source_links") or [])
+    seen = {data.get("post_url")} | {l.get("url") for l in links}
+    for r in rows:
+        if r["post_url"] not in seen:
+            links.append({"site": r["source"] or "джерело", "url": r["post_url"]})
+            seen.add(r["post_url"])
+    if links:
+        data["source_links"] = links
+    return data
+
+
 def _ps():
     """Модуль пулів застосунку furry (менеджер підключає його під цим іменем)."""
     import sys
@@ -293,10 +356,12 @@ def replace_pending(pending_id, user_id=None) -> dict:
             with db.cursor() as cur:
                 old_extra = [p for p in ps.file_pools(cur, old["id"]) if p["linked"]]
         old_tag_ids = []        # теги старого — до кошика, бо там вони йдуть разом з файлом
+        old_post = None         # джерело старого — лишиться посиланням на новому
         if old:
             with db.cursor() as cur:
                 cur.execute("SELECT tag_id FROM download_tags WHERE download_id=%s", (old["id"],))
                 old_tag_ids = [r["tag_id"] for r in cur.fetchall()]
+                old_post = _post_of(cur, old["id"])
         if old:
             # старий md5 — у відхилені, щоб скачування не підхопило його знову
             with db.cursor() as cur:
@@ -311,6 +376,9 @@ def replace_pending(pending_id, user_id=None) -> dict:
                 with db.cursor() as cur:
                     cur.executemany("INSERT IGNORE INTO download_tags (download_id, tag_id) VALUES (%s,%s)",
                                     [(fid, t) for t in old_tag_ids])
+            if old and fid:
+                with db.cursor() as cur:
+                    _inherit_alts(cur, old["id"], fid, old_post)
             if ps and fid:
                 with db.cursor() as cur:
                     for p in old_extra:
@@ -631,6 +699,7 @@ def api_pending_reject(pending_id):
         snap = _snap(row)
         link = _link_into_pool(db, row)       # сторінка іншого пулу — збережений файл іде й туди
         with db.cursor() as cur:
+            _alt_for_pending(db, cur, row)
             _reject(cur, row["artist_id"], row["post_id"], row["page_num"], row["md5_hash"], "manual")
             cur.execute("DELETE FROM pending_duplicates WHERE id=%s", (pending_id,))
         db.commit()
@@ -662,6 +731,7 @@ def api_pending_reject_all():
             except: pass
         with db.cursor() as cur:
             for r in rows:
+                _alt_for_pending(db, cur, r)
                 _reject(cur, r["artist_id"], r["post_id"], r["page_num"], r["md5_hash"], "manual")
                 cur.execute("DELETE FROM pending_duplicates WHERE id=%s", (r["id"],))
         db.commit()
@@ -784,6 +854,7 @@ def api_pending_reject_below():
                 pass
         with db.cursor() as cur:
             for r in rows:
+                _alt_for_pending(db, cur, r)
                 _reject(cur, r["artist_id"], r["post_id"], r["page_num"], r["md5_hash"], "manual")
                 cur.execute("DELETE FROM pending_duplicates WHERE id=%s", (r["id"],))
         db.commit(); db.close()
@@ -901,6 +972,11 @@ def api_duplicate_scan_resolve(result_id):
                 db.commit(); db.close()
                 return jsonify({"ok": True, "gone": True, "removed_file_id": target_id,
                                 "note": "Цього файлу вже немає — пару прибрано"})
+            keep_id = row["download_id_b"] if action == "delete_a" else row["download_id_a"]
+            with db.cursor() as cur:
+                # посилання видаленого лишається на тому, що залишили
+                _inherit_alts(cur, target_id, keep_id, _post_of(cur, target_id))
+            db.commit()
             # У кошик: і файл, і запис. Раніше тут стирався лише файл, а запис
             # лишався — у галереї висіла картка без файлу.
             try:
