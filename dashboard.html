@@ -977,6 +977,7 @@
             <option value="">— без pool (файли в корені автора) —</option>
           </select>
           <button class="btn btn-ghost btn-sm" onclick="poolEditorNewPool()">➕ Новий pool</button>
+          <button class="btn btn-ghost btn-sm" id="pool-editor-delete" onclick="poolEditorDeletePool()" style="display:none;color:var(--red)" title="Роботи переїдуть у корінь теки автора, сам pool зникне. Нічого не видаляється.">🗑 Видалити pool</button>
         </div>
         <div style="color:var(--muted);font-size:11px;margin-bottom:10px">Обери роботи (чекбокс) і натисни "Перемістити в pool" знизу, щоб додати їх у показаний pool — можеш вписати й нову назву, якщо його ще нема.</div>
         <div id="pool-editor-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-bottom:12px"></div>
@@ -1019,7 +1020,7 @@
 
 <script src="/i18n.js"></script>
 <script src="/static/i18n.js?v=1"></script>
-<script src="/static/dashboard.js?v=113"></script>
+<script src="/static/dashboard.js?v=114"></script>
 <script src="/static/apps.js?v=9"></script>
 <script src="/static/access.js?v=2"></script>
 

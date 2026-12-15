@@ -494,6 +494,39 @@ async function poolEditorLoadPoolNames() {
   } catch {}
 }
 
+async function poolEditorDeletePool() {
+  const name = document.getElementById('pool-editor-select').value;
+  if (!name || !_artistDetailId) return;
+  if (!confirm(`Видалити pool «${name}»?\n\nРоботи з нього переїдуть у корінь теки автора, ` +
+               `привʼязані з інших пулів — просто відвʼяжуться. Жоден файл не видаляється.\n` +
+               `Відмінити можна в журналі модераторів.`)) return;
+  const status = document.getElementById('pool-editor-status');
+  const btn = document.getElementById('pool-editor-delete');
+  btn.disabled = true;
+  status.innerHTML = '<span class="cp-spin" style="width:11px;height:11px;vertical-align:-1px"></span> Видаляю pool…';
+  try {
+    const r = await fetch(`${API}/api/artists/${_artistDetailId}/pool-delete`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ pool_name: name })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) {
+      status.textContent = d.error || `Помилка ${r.status}`;
+      toast(d.error || 'Не вдалося видалити pool', 'err');
+    } else {
+      status.textContent = `Pool «${name}» видалено: ${d.moved} у корінь автора` + (d.unlinked ? `, ${d.unlinked} відвʼязано` : '');
+      toast(`Pool «${name}» видалено`, 'ok');
+    }
+    await poolEditorLoadPoolNames();
+    document.getElementById('pool-editor-select').value = '';
+    poolEditorLoad();
+  } catch {
+    status.textContent = 'Помилка мережі';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function poolEditorNewPool() {
   const name = prompt('Назва нового pool:');
   if (!name) return;
@@ -503,6 +536,7 @@ function poolEditorNewPool() {
 
 async function poolEditorLoad() {
   const subfolder = document.getElementById('pool-editor-select').value;
+  { const del = document.getElementById('pool-editor-delete'); if (del) del.style.display = subfolder ? '' : 'none'; }
   const grid = document.getElementById('pool-editor-grid');
   grid.innerHTML = `<div style="color:var(--muted);font-size:12px">${t('common.loading')}</div>`;
   try {

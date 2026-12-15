@@ -479,6 +479,7 @@ def register(core):
     modlog.register("pool.set_page",      _undo_orders,       "Змінив сторінку в пулі")
     modlog.register("pool.resort",        _undo_orders,       "Пересортував пул")
     modlog.register("pool.assign",        _undo_pool_assign,  "Переніс у пул")
+    modlog.register("pool.delete",        _undo_pool_assign,  "Видалив пул")
     modlog.register("archiver.run",       _undo_archiver_run, "Запустив архіватор")
 
     # Пули: при першому запуску після оновлення — перенести наявні пули в
