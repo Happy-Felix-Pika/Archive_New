@@ -980,6 +980,21 @@ def api_duplicate_scan_resolve(result_id):
             with db.cursor() as cur:
                 # посилання видаленого лишається на тому, що залишили
                 _inherit_alts(cur, target_id, keep_id, _post_of(cur, target_id))
+                # Видалений був сторінкою пулу — залишений стає цією сторінкою
+                # (на тому самому місці; файл не переїжджає, як і при «Дублікат»
+                # у вкладці «Файли»). Раніше пул просто втрачав сторінку.
+                ps = _ps()
+                if ps:
+                    try:
+                        have = ps.file_pool_ids(cur, keep_id)
+                        links = []
+                        for p in ps.file_pools(cur, target_id):
+                            if p["pool_id"] not in have and ps.add_item(cur, p["pool_id"], keep_id, p["order"]):
+                                links.append({"pool_id": p["pool_id"], "pool_name": p["name"]})
+                        if links:
+                            undo["pool_links"] = [dict(l, file_id=keep_id) for l in links]
+                    except Exception as e:
+                        print(f"  ⚠ Дублікати: не вдалося перенести пул на залишений файл: {e}")
             db.commit()
             # У кошик: і файл, і запис. Раніше тут стирався лише файл, а запис
             # лишався — у галереї висіла картка без файлу.
@@ -1016,7 +1031,9 @@ def api_duplicate_scan_resolve(result_id):
         db.commit(); db.close()
         modlog.record("dupscan.resolve",
                       f"у кошик «{undo['name']}»" if "trash_id" in undo else "«не дублікат»", undo)
-        return jsonify({"ok": True, "removed_file_id": removed_file})
+        pools = [l["pool_name"] for l in undo.get("pool_links") or []]
+        return jsonify({"ok": True, "removed_file_id": removed_file,
+                        "note": f"Залишений файл тепер у пулі «{', '.join(pools)}»" if pools else None})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1151,6 +1168,10 @@ def _undo_dupscan(p):
             raise modlog.UndoError(str(e))
     db = get_db()
     with db.cursor() as cur:
+        ps = _ps()
+        for l in p.get("pool_links") or []:
+            if ps:
+                ps.unlink(cur, l["file_id"], l["pool_id"])
         if p.get("dismiss"):
             cur.execute("DELETE FROM duplicate_ignore_pairs WHERE download_id_a=%s AND download_id_b=%s",
                         tuple(p["dismiss"]))
