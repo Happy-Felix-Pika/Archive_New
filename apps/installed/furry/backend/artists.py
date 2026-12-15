@@ -628,6 +628,107 @@ def api_artist_pool_assign(artist_id):
         return jsonify({"error": str(e)}), 500
 
 
+@bp.route("/api/artists/<int:artist_id>/pool-delete", methods=["POST"])
+@moderator_required
+def api_artist_pool_delete(artist_id):
+    """
+    Видалити pool: роботи з його теки переїжджають у корінь теки автора,
+    привʼязані з інших пулів просто відвʼязуються, сам pool зникає.
+    Жоден файл не видаляється. Відміна в журналі модераторів повертає все.
+    """
+    import os
+    body = flask_request.get_json(silent=True) or {}
+    pool_name = (body.get("pool_name") or "").strip()
+    if not pool_name:
+        return jsonify({"error": "Не вказано pool"}), 400
+    db = get_db()
+    try:
+        art = q(db, "SELECT folder_name FROM artists WHERE id=%s", (artist_id,))
+        if not art:
+            return jsonify({"error": "Автора не знайдено"}), 404
+        with db.cursor() as cur:
+            pid = poolstore.find_pool(cur, artist_id, pool_name)
+            if not pid:
+                return jsonify({"error": "Такого pool немає"}), 404
+            cur.execute("SELECT name FROM furry_pools WHERE id=%s", (pid,))
+            pool_name = cur.fetchone()["name"]
+            cur.execute("""SELECT i.file_id, i.page, i.via_folder, f.name, f.rel_path, fp.subfolder, fp.source
+                           FROM furry_pool_items i JOIN files f ON f.id = i.file_id
+                           LEFT JOIN furry_posts fp ON fp.file_id = i.file_id
+                           WHERE i.pool_id=%s""", (pid,))
+            items = cur.fetchall()
+
+        storage = get_storage()
+        folder = art["folder_name"]
+        prefix = "" if folder == "_root" else f"{folder}/"
+        moved_back, links, moved, failed = [], [], [], []
+        for it in items:
+            if not it["via_folder"]:
+                links.append({"file_id": it["file_id"], "artist_id": artist_id, "pool_name": pool_name,
+                              "pool_order": it["page"], "source": it.get("source")})
+                continue
+            name = it["name"]
+            dst = f"{prefix}{name}"
+            if storage.exists(dst):
+                # у корені вже є файл з такою назвою — додаємо назву пулу
+                base, ext = os.path.splitext(name)
+                n = 0
+                while True:
+                    cand = f"{base} ({pool_name}{f' {n}' if n else ''}){ext}"
+                    if not storage.exists(f"{prefix}{cand}"):
+                        break
+                    n += 1
+                name, dst = cand, f"{prefix}{cand}"
+            try:
+                if it["rel_path"] != dst and not storage.move(it["rel_path"], dst):
+                    raise RuntimeError("сховище не перемістило файл")
+            except Exception as e:
+                failed.append(f"{it['name']}: {e}")
+                continue
+            with db.cursor() as cur:
+                if name != it["name"]:
+                    cur.execute("UPDATE files SET name=%s WHERE id=%s", (name, it["file_id"]))
+                cur.execute("UPDATE furry_posts SET subfolder=NULL, pool_order=NULL WHERE file_id=%s",
+                            (it["file_id"],))
+            moved.append(it["file_id"])
+            moved_back.append({"file_id": it["file_id"], "subfolder": it.get("subfolder") or pool_name,
+                               "pool_order": it["page"]})
+
+        with db.cursor() as cur:
+            poolstore.sync_files(cur, moved)
+            resync_rel_path(db, moved)
+            if not failed:
+                cur.execute("DELETE FROM furry_pool_items WHERE pool_id=%s", (pid,))
+                cur.execute("DELETE FROM furry_pools WHERE id=%s", (pid,))
+            else:
+                poolstore.refresh_counts(cur, [pid])
+        db.commit()
+
+        # порожня тека пулу — прибрати (якщо в ній лишилось щось стороннє — лишаємо)
+        try:
+            from core.files_api import local_path
+            p = local_path(f"{prefix}{pool_name}")
+            if p and os.path.isdir(p) and not os.listdir(p):
+                os.rmdir(p)
+        except Exception:
+            pass
+
+        _invalidate_pools_cache()
+        modlog.record("pool.delete",
+                      f"пул «{pool_name}» видалено: {len(moved)} файл(ів) у корінь автора"
+                      + (f", {len(links)} відвʼязано" if links else ""),
+                      {"artist_id": artist_id, "pool_name": pool_name, "files": moved_back,
+                       "removed_links": links})
+        if failed:
+            return jsonify({"ok": False, "moved": len(moved), "unlinked": len(links),
+                            "error": "Не всі файли вдалось перенести, pool лишився: " + "; ".join(failed[:5])}), 207
+        return jsonify({"ok": True, "moved": len(moved), "unlinked": len(links)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        db.close()
+
+
 @bp.route("/api/artists/<int:artist_id>/resort-pool", methods=["POST"])
 @moderator_required
 def api_artist_resort_pool(artist_id):
