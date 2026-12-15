@@ -964,6 +964,7 @@ def api_duplicate_scan_resolve(result_id):
                             "note": "Цю пару вже розібрано — один з її файлів видалено раніше"})
         undo = {"result": {k: row[k] for k in ("artist_id", "download_id_a", "download_id_b", "hamming_distance")}}
         removed_file = None
+        gone_post = None
 
         if action in ("delete_a", "delete_b"):
             target_id = row["download_id_a"] if action == "delete_a" else row["download_id_b"]
@@ -978,6 +979,11 @@ def api_duplicate_scan_resolve(result_id):
                                 "note": "Цього файлу вже немає — пару прибрано"})
             keep_id = row["download_id_b"] if action == "delete_a" else row["download_id_a"]
             with db.cursor() as cur:
+                # пост видаленого — щоб архіватор не скачав його знову
+                cur.execute("""SELECT fp.artist_id, fp.post_id, fp.page_num, f.md5_hash
+                               FROM furry_posts fp JOIN files f ON f.id = fp.file_id
+                               WHERE fp.file_id=%s""", (target_id,))
+                gone_post = cur.fetchone()
                 # посилання видаленого лишається на тому, що залишили
                 _inherit_alts(cur, target_id, keep_id, _post_of(cur, target_id))
                 # Видалений був сторінкою пулу — залишений стає цією сторінкою
@@ -1024,6 +1030,12 @@ def api_duplicate_scan_resolve(result_id):
 
         with db.cursor() as cur:
             cur.execute("DELETE FROM duplicate_scan_results WHERE id=%s", (result_id,))
+            if removed_file and gone_post and gone_post.get("post_id"):
+                # «Лишити A/B» — таке саме рішення, як «Дублікат»: запам'ятати,
+                # інакше після наступного оновлення автора копія знову в черзі
+                _reject(cur, gone_post["artist_id"], gone_post["post_id"], gone_post["page_num"],
+                        gone_post["md5_hash"], "manual")
+                undo["rejected"] = {k: gone_post[k] for k in ("artist_id", "post_id", "page_num")}
             if removed_file:
                 # інші пари з видаленим файлом теж більше не мають сенсу
                 cur.execute("DELETE FROM duplicate_scan_results WHERE download_id_a=%s OR download_id_b=%s",
@@ -1166,6 +1178,9 @@ def _undo_dupscan(p):
             note = "файл відновлено з кошика"
         except TrashError as e:
             raise modlog.UndoError(str(e))
+    if p.get("rejected"):
+        o = p["rejected"]
+        _drop_reject(o["artist_id"], o["post_id"], o.get("page_num"))
     db = get_db()
     with db.cursor() as cur:
         ps = _ps()
