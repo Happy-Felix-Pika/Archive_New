@@ -727,6 +727,12 @@ class DatabaseTracker:
         except Exception:
             return []
 
+    def drop_rejected(self, artist_id: int, post_id: str):
+        """Забути відмову для одного поста (перевірити його ще раз)."""
+        with self.db.cursor() as cur:
+            cur.execute("DELETE FROM rejected_duplicates WHERE artist_id=%s AND post_id=%s", (artist_id, post_id))
+        self.db.commit()
+
     def clear_auto_rejected(self, artist_id: int) -> int:
         """
         Забути автоматичні відмови автора («вже є з іншого сайту»), щоб
@@ -2134,6 +2140,14 @@ class FurryArchiver:
                     # якщо тільки новий файл не потрібен якомусь pool:
                     #   * новий у pool, старий ні → замінимо старий (pool_priority);
                     #   * обидва в РІЗНИХ pool → на ручний розбір, хай вирішує людина.
+                    # Збережена копія вже стоїть у цьому пулі — нова нічого не додає
+                    if near and already_in and matched:
+                        os.remove(fpath)
+                        if not dry_run:
+                            self.tracker.add_rejected(artist_id, post_id, md5, pnum)
+                            self.tracker.add_alt_source(matched['id'], source, post_id, post_url)
+                        print(f"    ⊘ {matched_filename} уже в пулі «{pool_folder}» — копію не зберігаю")
+                        return f'cross_dup:{matched_filename}:{hamming_dist}'
                     both_pools_differ = bool(pool_folder and old_pool and not already_in)
                     if secondary and near and not pool_priority and not both_pools_differ:
                         os.remove(fpath)
@@ -2436,7 +2450,12 @@ class FurryArchiver:
         print(f"    ↺ забуто {cleared} — їх буде перевірено заново")
 
         print("[3/3] Скачування автора з перевагою сторінок pool")
-        self.run(artist_name=folder_name[1:] if folder_name.startswith('@') else artist_name)
+        # сторінки пулів, відкинуті раніше вручну, теж перевіряються ще раз
+        self._recheck_pool_pages = True
+        try:
+            self.run(artist_name=folder_name[1:] if folder_name.startswith('@') else artist_name)
+        finally:
+            self._recheck_pool_pages = False
 
     def run(self, dry_run=False, artist_name: str | None = None, artist_names: list | None = None):
         print("\n" + "="*60)
@@ -2555,8 +2574,16 @@ class FurryArchiver:
                         skipped += 1
                         continue
                     if self.tracker.is_rejected(artist_id, post_id):
-                        skipped += 1
-                        continue
+                        if getattr(self, '_recheck_pool_pages', False) and post.get('pools'):
+                            # «Перевірити пули»: відкинута раніше сторінка пулу —
+                            # ще раз. Якщо збережена копія вже стоїть у цьому
+                            # пулі — відкинеться сама; якщо ні — прийде «На
+                            # перевірку», і «Дублікат» поставить збережену в пул.
+                            self.tracker.drop_rejected(artist_id, post_id)
+                            print(f"    ↺ e621 {post['id']} — сторінка пулу, раніше відкинута: перевіряю ще раз")
+                        else:
+                            skipped += 1
+                            continue
                     if dry_run:
                         print(f"    [DRY RUN] e621 {post['id']}")
                         new_files += 1
@@ -2614,8 +2641,12 @@ class FurryArchiver:
                         skipped += 1
                         continue
                     if self.tracker.is_rejected(artist_id, post_id):
-                        skipped += 1
-                        continue
+                        if getattr(self, '_recheck_pool_pages', False) and sub.get('pools'):
+                            self.tracker.drop_rejected(artist_id, post_id)
+                            print(f"    ↺ ib {sub['submission_id']} — сторінка пулу, раніше відкинута: перевіряю ще раз")
+                        else:
+                            skipped += 1
+                            continue
                     if dry_run:
                         print(f"    [DRY RUN] ib {sub['submission_id']}")
                         new_files += 1
