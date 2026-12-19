@@ -95,6 +95,7 @@
 .uirt-tile{position:relative;display:block;aspect-ratio:1;border-radius:calc(var(--u-radius)*.7);overflow:hidden;background:var(--u-border);cursor:pointer}
 .uirt-tile img{width:100%;height:100%;object-fit:var(--fit,cover);display:block;transition:transform .2s}
 .uirt-tile:hover img{transform:scale(1.04)}
+.uirt-tile .nothumb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:2em;opacity:.5}
 .uirt-tile .cap{position:absolute;left:0;right:0;bottom:0;padding:4px 7px;font-size:.78em;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uirt-tile .vid{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:1px 6px;font-size:.75em}
 .uirt-folder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;aspect-ratio:1;border-radius:calc(var(--u-radius)*.7);background:var(--u-panel);border:1px solid var(--u-border);cursor:pointer;padding:8px;text-align:center;word-break:break-word}
@@ -177,18 +178,18 @@
       stage.innerHTML = ''; bar.innerHTML = `<span>${this.idx + 1} / ${this.items.length}</span>`;
       if (it.gallery) {
         let m = {};
-        try { m = await RT.api('/api/gallery/meta/' + it.gallery); } catch (e) { /* без опису */ }
+        try { m = await RT.api(RT.galUrl(it, 'meta')); } catch (e) { /* без опису */ }
         if (this.items[this.idx] !== it) return;
-        const src = '/api/gallery/stream/' + it.gallery;
+        const src = RT.galUrl(it, 'stream');
         stage.innerHTML = m.is_video ? `<video class="media" src="${src}" controls autoplay loop></video>`
           : `<img class="media" src="${src}" alt="">`;
         const links = (m.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label || l.site)}</a>`);
         if (!links.length && m.post_url) links.push(`<a href="${esc(m.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>`);
-        bar.innerHTML += ` <button class="uirt-btn ghost" data-fav style="color:#fff;padding:4px 10px">${m.is_favorite ? '★' : '☆'}</button>`
+        bar.innerHTML += (it.ext && it.ext !== 'local' ? '' : ` <button class="uirt-btn ghost" data-fav style="color:#fff;padding:4px 10px">${m.is_favorite ? '★' : '☆'}</button>`)
           + (m.artist ? ` <b>${esc(m.artist)}</b>` : '') + ` <span style="opacity:.7">${esc(m.filename || '')}</span> `
           + links.join(' ') + ` <a href="${src}" download style="margin-left:auto">⬇ завантажити</a>`;
         const fb = bar.querySelector('[data-fav]');
-        fb.onclick = async () => {
+        if (fb) fb.onclick = async () => {
           try {
             const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' });
             fb.textContent = r.is_favorite ? '★' : '☆';
@@ -375,6 +376,39 @@
     },
   };
 
+  // адреси файлу з будь-якого джерела: свій архів або підключений (ext = id архіву)
+  RT.galUrl = (it, kind) => it.ext && it.ext !== 'local'
+    ? `/api/external-archives/${encodeURIComponent(it.ext)}/gallery/${kind}/${it.gallery}`
+    : `/api/gallery/${kind}/${it.gallery}`;
+
+  // Мініатюри — не всі 60 разом, а по кілька: на великому архіві сервер робить
+  // прев'ю вперше, і шквал запитів лишав плитки сірими.
+  const _thumbQ = [];
+  let _thumbBusy = 0;
+  const THUMB_PAR = 6;
+  RT.thumb = (img, src) => {
+    img.dataset.src = src;
+    const io = RT._thumbIO = RT._thumbIO || ('IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+      if (e.isIntersecting) { RT._thumbIO.unobserve(e.target); _thumbQ.push(e.target); pump(); }
+    }), { rootMargin: '400px' }) : null);
+    if (io) io.observe(img); else { _thumbQ.push(img); pump(); }
+  };
+  function pump() {
+    while (_thumbBusy < THUMB_PAR && _thumbQ.length) {
+      const img = _thumbQ.shift();
+      if (!img.isConnected) continue;
+      _thumbBusy++;
+      const done = ok => {
+        _thumbBusy--;
+        if (!ok && img.isConnected) img.replaceWith(Object.assign(document.createElement('span'), { className: 'nothumb', textContent: '🎞' }));
+        pump();
+      };
+      img.onload = () => done(true);
+      img.onerror = () => done(false);
+      img.src = img.dataset.src;
+    }
+  }
+
   blocks.feed = {
     label: 'Стрічка артів', icon: '🎨', group: 'data',
     props: [
@@ -386,54 +420,205 @@
       { k: 'limit', label: 'Скільки всього (0 — без обмеження)', type: 'number', def: 0 },
       { k: 'pageSize', label: 'Підвантажувати по', type: 'number', def: 60 },
       { k: 'infinite', label: 'Підвантажувати при прокрутці', type: 'bool', def: true },
-      sizeProp,
+      { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 },
       { k: 'fit', label: 'Плитка', type: 'select', options: [['cover', 'Обрізати до квадрата'], ['contain', 'Цілком']], def: 'cover' },
-      { k: 'listen', label: 'Слухати пошук / вибір автора', type: 'bool', def: true },
+      { k: 'listen', label: 'Слухати пошук / вибір автора з інших блоків', type: 'bool', def: true },
       { k: 'chips', label: 'Показувати активні фільтри', type: 'bool', def: true },
       { k: 'click', label: 'Клік по плитці', type: 'select', options: [['viewer', 'Відкрити переглядач'], ['none', 'Нічого']], def: 'viewer' },
+      { k: 'tbSource', label: 'Панель: вибір бібліотеки (своя / підключені / усі разом)', type: 'bool', def: false },
+      { k: 'tbKind', label: 'Панель: Все / Фото / Відео / Флеш', type: 'bool', def: false },
+      { k: 'tbArtist', label: 'Панель: вибір автора', type: 'bool', def: false },
+      { k: 'tbPool', label: 'Панель: вибір пулу', type: 'bool', def: false },
+      { k: 'tbTags', label: 'Панель: теги (показати / сховати)', type: 'bool', def: false },
+      { k: 'tbShuffle', label: 'Панель: «Перемішати»', type: 'bool', def: false },
+      { k: 'tbFav', label: 'Панель: ★ лише улюблене', type: 'bool', def: false },
+      { k: 'tbSize', label: 'Панель: ▦ розмір плиток', type: 'bool', def: false },
     ],
     async render(el, p, ctx) {
-      el.innerHTML = `<div class="uirt-chips"></div><div class="uirt-grid"></div><div class="uirt-more"></div>`;
-      const grid = el.querySelector('.uirt-grid'), more = el.querySelector('.uirt-more'), chips = el.querySelector('.uirt-chips');
-      if (+p.tile) grid.style.setProperty('--tile', +p.tile + 'px');
+      const hasBar = ['tbSource', 'tbKind', 'tbArtist', 'tbPool', 'tbTags', 'tbShuffle', 'tbFav', 'tbSize'].some(k => p[k]);
+      el.innerHTML = `${hasBar ? '<div class="uirt-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>' : ''}
+        <div class="uirt-chips"></div><div class="uirt-grid"></div><div class="uirt-more"></div>`;
+      const bar = el.querySelector('.uirt-bar'), grid = el.querySelector('.uirt-grid'), more = el.querySelector('.uirt-more'), chips = el.querySelector('.uirt-chips');
+      const SIZES = [0, 120, 180, 260];
+      // стан панелі (живе в блоці)
+      const S = { source: 'local', kind: p.kind || 'all', fav: !!p.favorites, artist: null, pool: '', tags: [], hide: [], shuffle: p.order === 'random', size: SIZES.indexOf(+p.tile) >= 0 ? SIZES.indexOf(+p.tile) : 0 };
+      const applySize = () => { const t = SIZES[S.size] || +p.tile; if (t) grid.style.setProperty('--tile', t + 'px'); else grid.style.removeProperty('--tile'); };
+      applySize();
       grid.style.setProperty('--fit', p.fit || 'cover');
-      let ids = [], shown = 0, io = null, gen = 0;
+      let items = [], shown = 0, io = null, gen = 0;
+
+      const pop = (btn, html, bind) => {
+        el.querySelectorAll('.uirt-pop').forEach(x => x.remove());
+        const d = document.createElement('div');
+        d.className = 'uirt-pop uirt-card';
+        d.style.cssText = 'position:absolute;z-index:50;min-width:260px;max-width:360px;max-height:380px;overflow:auto;margin-top:4px;box-shadow:0 10px 30px #0008';
+        d.innerHTML = html;
+        btn.parentElement.style.position = 'relative';
+        btn.parentElement.appendChild(d);
+        const close = e => { if (!d.contains(e.target) && e.target !== btn) { d.remove(); document.removeEventListener('mousedown', close); } };
+        setTimeout(() => document.addEventListener('mousedown', close), 0);
+        bind(d, () => { d.remove(); document.removeEventListener('mousedown', close); });
+      };
+
+      const drawBar = async () => {
+        if (!bar) return;
+        const local = S.source === 'local';
+        let archives = [];
+        if (p.tbSource) archives = await RT.cached('ext-archives', () => RT.api('/api/external-archives')).catch(() => []);
+        const btn = (k, label, on) => `<button class="uirt-btn ${on ? '' : 'ghost'}" data-tb="${k}">${label}</button>`;
+        bar.innerHTML =
+          (p.tbSource ? `<select class="uirt-input" data-src style="width:auto"><option value="local">📁 Моя бібліотека</option>${archives.map(a => `<option value="${esc(a.id)}">🔗 ${esc(a.label)}</option>`).join('')}${archives.length ? '<option value="combined">🌐 Усі разом</option>' : ''}</select>` : '') +
+          (p.tbKind ? `<span style="display:inline-flex;border:1px solid var(--u-border);border-radius:calc(var(--u-radius)*.7);overflow:hidden">${[['all', 'Все'], ['image', '🖼 Фото'], ['video', '▶ Відео'], ['flash', '🕹 Флеш']].map(([v, l]) =>
+            `<button data-kind="${v}" style="border:0;padding:8px 13px;font:inherit;cursor:pointer;background:${S.kind === v ? 'var(--u-accent)' : 'transparent'};color:${S.kind === v ? '#fff' : 'var(--u-muted)'}">${l}</button>`).join('')}</span>` : '') +
+          (p.tbArtist && S.source !== 'combined' ? `<span>${btn('artist', '👤 ' + esc(S.artist ? S.artist.name : 'Всі автори'), !!S.artist)}</span>` : '') +
+          (p.tbPool && S.source !== 'combined' ? `<span>${btn('pool', '📦 ' + esc(S.pool || 'Всі пули'), !!S.pool)}</span>` : '') +
+          (p.tbTags ? `<span>${btn('tags', '🏷 Теги' + (S.tags.length + S.hide.length ? ` (${S.tags.length + S.hide.length})` : ''), S.tags.length + S.hide.length > 0)}</span>` : '') +
+          (p.tbShuffle ? '<button class="uirt-btn" data-tb="shuffle">↺ Перемішати</button>' : '') +
+          (p.tbFav && local ? btn('fav', S.fav ? '★' : '☆', S.fav) : '') +
+          (p.tbSize ? btn('size', '▦', S.size > 0) : '');
+        const src = bar.querySelector('[data-src]');
+        if (src) { src.value = S.source; src.onchange = () => { S.source = src.value; S.artist = null; S.pool = ''; drawBar(); load(); }; }
+        bar.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.kind = b.dataset.kind; drawBar(); load(); });
+        bar.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => tb(b.dataset.tb, b));
+      };
+
+      const tb = async (k, b) => {
+        const local = S.source === 'local';
+        if (k === 'shuffle') { S.shuffle = true; load(); return; }
+        if (k === 'fav') { S.fav = !S.fav; drawBar(); load(); return; }
+        if (k === 'size') { S.size = (S.size + 1) % SIZES.length; applySize(); drawBar(); return; }
+        if (k === 'artist') {
+          let list = [];
+          try { list = local ? await RT.artists() : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/artists`); } catch (e) { /* */ }
+          list = (Array.isArray(list) ? list : (list.items || [])).slice().sort((x, y) => String(x.artist_name).localeCompare(String(y.artist_name)));
+          pop(b, `<input class="uirt-input" placeholder="Автор…" style="margin-bottom:6px"><div class="uirt-list"><div class="row" data-a="">Всі автори</div>${local ? '<div class="row" data-a="fav">★ Улюблені автори</div>' : ''}${list.map(a => `<div class="row" data-a="${a.id}" data-n="${esc(a.artist_name)}"><span>${esc(a.artist_name)}</span><b>${a.total_files ?? ''}</b></div>`).join('')}</div>`, (d, close) => {
+            const inp = d.querySelector('input');
+            inp.focus();
+            inp.oninput = () => d.querySelectorAll('[data-n]').forEach(r => r.style.display = r.dataset.n.toLowerCase().includes(inp.value.toLowerCase()) ? '' : 'none');
+            d.querySelectorAll('[data-a]').forEach(r => r.onclick = () => {
+              const id = r.dataset.a;
+              S.artist = !id ? null : id === 'fav' ? { id: 'fav', name: '★ Улюблені' } : { id, name: r.dataset.n };
+              S.pool = '';
+              close(); drawBar(); load();
+            });
+          });
+        }
+        if (k === 'pool') {
+          let rows = [];
+          const qs = S.artist && S.artist.id !== 'fav' ? '?artist_id=' + S.artist.id : '';
+          try { rows = local ? await RT.api('/api/pools' + qs) : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/pools${qs}`); } catch (e) { /* */ }
+          rows = Array.isArray(rows) ? rows : (rows.items || []);
+          pop(b, `<input class="uirt-input" placeholder="Пул…" style="margin-bottom:6px"><div class="uirt-list"><div class="row" data-p="">Всі пули</div>${rows.map((r, i) => `<div class="row" data-p="${i}" data-n="${esc(r.name)}"><span>📦 ${esc(r.name)}${S.artist ? '' : ` <span class="uirt-muted">· ${esc(r.artist_name || '')}</span>`}</span><b>${r.cnt || ''}</b></div>`).join('')}</div>`, (d, close) => {
+            const inp = d.querySelector('input');
+            inp.focus();
+            inp.oninput = () => d.querySelectorAll('[data-n]').forEach(r => r.style.display = r.dataset.n.toLowerCase().includes(inp.value.toLowerCase()) ? '' : 'none');
+            d.querySelectorAll('[data-p]').forEach(r => r.onclick = () => {
+              const x = rows[+r.dataset.p];
+              S.pool = x ? x.name : '';
+              if (x && x.artist_id && !S.artist) S.artist = { id: String(x.artist_id), name: x.artist_name };
+              close(); drawBar(); load();
+            });
+          });
+        }
+        if (k === 'tags') {
+          const tags = await RT.tags().catch(() => []);
+          const name = id => (tags.find(t => t.id === id) || {}).name || id;
+          const draw = (d, close) => {
+            d.innerHTML = `<div class="uirt-muted" style="font-size:.82em;margin-bottom:6px">Клік — показати лише з тегом, ще клік — сховати з тегом, ще — прибрати</div>
+              <input class="uirt-input" placeholder="Тег…" style="margin-bottom:6px">
+              <div class="uirt-chips sel">${S.tags.map(id => `<span class="uirt-chip on" data-t="${id}">+ ${esc(name(id))}</span>`).join('')}${S.hide.map(id => `<span class="uirt-chip" data-t="${id}" style="background:#c0392b;color:#fff">− ${esc(name(id))}</span>`).join('')}</div>
+              <div class="uirt-chips all"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="uirt-btn" data-ok>Готово</button><button class="uirt-btn ghost" data-clr>Скинути</button></div>`;
+            const inp = d.querySelector('input'), all = d.querySelector('.all');
+            const fill = () => {
+              const q = inp.value.toLowerCase();
+              all.innerHTML = tags.filter(t => !S.tags.includes(t.id) && !S.hide.includes(t.id) && (!q || t.name.toLowerCase().includes(q))).slice(0, 60)
+                .map(t => `<span class="uirt-chip" data-t="${t.id}">${esc(t.name)} <b>${t.usage_count || ''}</b></span>`).join('');
+              bindT();
+            };
+            const bindT = () => d.querySelectorAll('[data-t]').forEach(c => c.onclick = () => {
+              const id = +c.dataset.t;
+              if (S.tags.includes(id)) { S.tags = S.tags.filter(x => x !== id); S.hide.push(id); }
+              else if (S.hide.includes(id)) S.hide = S.hide.filter(x => x !== id);
+              else S.tags.push(id);
+              draw(d, close);
+            });
+            inp.oninput = fill;
+            fill();
+            d.querySelector('[data-ok]').onclick = () => { close(); drawBar(); load(); };
+            d.querySelector('[data-clr]').onclick = () => { S.tags = []; S.hide = []; close(); drawBar(); load(); };
+          };
+          pop(b, '', draw);
+        }
+      };
 
       async function load() {
         const my = ++gen;
         grid.innerHTML = ''; more.innerHTML = '<span class="uirt-muted">Завантаження…</span>'; shown = 0;
         const f = p.listen ? (RT.state.filter || {}) : {};
-        const qs = new URLSearchParams({ filter: p.kind || 'all' });
-        if (p.favorites) qs.set('favorites', '1');
         try {
-          let artistId = f.artist_id;
-          if (!artistId && p.artist) {
-            const a = (await RT.artists()).find(x => (x.artist_name || '').toLowerCase() === p.artist.toLowerCase().replace(/^@/, ''));
-            if (!a) throw new Error('Немає автора «' + p.artist + '»');
-            artistId = a.id;
-          }
-          if (artistId) qs.set('artist_id', artistId);
-          if (f.pool) qs.set('subfolder', f.pool);
-          const tagIds = [];
+          const tagsList = (S.tags.length || S.hide.length || p.tag) ? await RT.tags().catch(() => []) : [];
+          const tagIds = [...S.tags], hideIds = [...S.hide];
           if (f.tag_id) tagIds.push(f.tag_id);
           if (p.tag) {
-            const t = (await RT.tags()).find(x => x.name.toLowerCase() === p.tag.toLowerCase());
+            const t = tagsList.find(x => x.name.toLowerCase() === p.tag.toLowerCase());
             if (!t) throw new Error('Немає тегу «' + p.tag + '»');
             tagIds.push(t.id);
           }
-          tagIds.forEach(t => qs.append('tag_id', t));
-          const r = await RT.api('/api/gallery/ids?' + qs);
+          const tname = id => (tagsList.find(t => t.id === id) || {}).name;
+          if (S.source === 'combined') {
+            const qs = new URLSearchParams();
+            tagIds.forEach(t => qs.append('tag_id', t));
+            hideIds.forEach(t => qs.append('hide_tag_id', t));
+            const tn = tagIds.map(tname).filter(Boolean).join(','), hn = hideIds.map(tname).filter(Boolean).join(',');
+            if (tn) qs.set('tag_names', tn);
+            if (hn) qs.set('hide_tag_names', hn);
+            const r = await RT.api('/api/gallery/ids-combined?' + qs);
+            items = (r.items || []).map(x => ({ gallery: x.id, ext: x.source }));
+          } else if (S.source !== 'local') {
+            const qs = new URLSearchParams({ filter: S.kind });
+            const tn = tagIds.map(tname).filter(Boolean).join(','), hn = hideIds.map(tname).filter(Boolean).join(',');
+            if (tn) qs.set('tag_names', tn);
+            if (hn) qs.set('hide_tag_names', hn);
+            if (S.pool) qs.set('subfolder', S.pool);
+            if (S.artist && S.artist.id !== 'fav') qs.set('artist_id', S.artist.id);
+            const r = await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/gallery/ids?${qs}`);
+            if (r.error) throw new Error(r.error);
+            items = (r.ids || []).map(id => ({ gallery: id, ext: S.source }));
+          } else {
+            const qs = new URLSearchParams({ filter: S.kind });
+            if (S.fav) qs.set('favorites', '1');
+            let artistId = S.artist ? S.artist.id : f.artist_id;
+            if (!artistId && p.artist) {
+              const a = (await RT.artists()).find(x => (x.artist_name || '').toLowerCase() === p.artist.toLowerCase().replace(/^@/, ''));
+              if (!a) throw new Error('Немає автора «' + p.artist + '»');
+              artistId = a.id;
+            }
+            if (artistId === 'fav') {
+              const favs = (await RT.artists()).filter(a => a.is_fav).map(a => a.id);
+              const all = (await RT.api('/api/gallery/ids?' + qs)).ids || [];
+              items = [];
+              for (const id of favs) items.push(...((await RT.api('/api/gallery/ids?' + qs + '&artist_id=' + id)).ids || []));
+              const keep = new Set(items); items = all.filter(x => keep.has(x));
+            } else {
+              if (artistId) qs.set('artist_id', artistId);
+              const pool = S.pool || f.pool;
+              if (pool) qs.set('subfolder', pool);
+              tagIds.forEach(t => qs.append('tag_id', t));
+              hideIds.forEach(t => qs.append('hide_tag_id', t));
+              items = ((await RT.api('/api/gallery/ids?' + qs)).ids || []);
+            }
+            items = items.map(id => ({ gallery: id }));
+          }
           if (my !== gen) return;
-          ids = (r && r.ids) || [];
-          if (p.order === 'old') ids = ids.slice().reverse();
-          else if (p.order === 'random') ids = ids.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-          if (+p.limit > 0) ids = ids.slice(0, +p.limit);
+          if (S.shuffle) items = items.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+          else if (p.order === 'old') items = items.slice().reverse();
+          if (+p.limit > 0) items = items.slice(0, +p.limit);
         } catch (e) {
           more.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`;
           return;
         }
         drawChips(f);
-        if (!ids.length) { more.innerHTML = '<span class="uirt-muted">Нічого не знайдено</span>'; return; }
+        if (!items.length) { more.innerHTML = '<span class="uirt-muted">Нічого не знайдено</span>'; return; }
         showMore();
       }
 
@@ -443,25 +628,28 @@
         if (f.artist) c.push(`<button class="uirt-chip on" data-x="1">@${esc(f.artist)} ×</button>`);
         if (f.pool) c.push(`<button class="uirt-chip on" data-x="1">📚 ${esc(f.pool)} ×</button>`);
         if (f.tag) c.push(`<button class="uirt-chip on" data-x="1">${esc(f.tag)} ×</button>`);
-        chips.innerHTML = c.join('') + (c.length ? ` <span class="uirt-muted" style="align-self:center">${ids.length}</span>` : '');
+        chips.innerHTML = c.join('') + (c.length || hasBar ? ` <span class="uirt-muted" style="align-self:center">${items.length}</span>` : '');
         chips.querySelectorAll('[data-x]').forEach(b => b.onclick = () => ctx.setFilter({}));
       }
 
       function showMore() {
         const n = Math.max(1, +p.pageSize || 60);
-        const part = ids.slice(shown, shown + n);
+        const part = items.slice(shown, shown + n);
         const frag = document.createDocumentFragment();
-        part.forEach((id, i) => {
+        part.forEach((it, i) => {
           const a = document.createElement('a');
           a.className = 'uirt-tile';
-          a.innerHTML = `<img loading="lazy" src="/api/gallery/thumb/${id}" alt="">`;
+          const img = document.createElement('img');
+          img.alt = '';
+          a.appendChild(img);
+          RT.thumb(img, RT.galUrl(it, 'thumb'));
           const idx = shown + i;
-          if (p.click !== 'none') a.onclick = () => RT.viewer.open(ids.map(x => ({ gallery: x })), idx);
+          if (p.click !== 'none') a.onclick = () => RT.viewer.open(items, idx);
           frag.appendChild(a);
         });
         grid.appendChild(frag);
         shown += part.length;
-        more.innerHTML = shown < ids.length ? `<button class="uirt-btn ghost">Ще (${ids.length - shown})</button>` : '';
+        more.innerHTML = shown < items.length ? `<button class="uirt-btn ghost">Ще (${items.length - shown})</button>` : '';
         const b = more.querySelector('button');
         if (b) {
           b.onclick = showMore;
@@ -473,39 +661,10 @@
         }
       }
 
-      if (p.listen) ctx.on('filter', load);
+      if (p.listen) ctx.on('filter', () => { S.artist = null; S.pool = ''; drawBar(); load(); });
+      drawBar();
       load();
       return () => io && io.disconnect();
-    },
-  };
-
-  blocks.tags = {
-    label: 'Теги', icon: '🏷', group: 'data',
-    props: [
-      { k: 'category', label: 'Категорія', type: 'select', options: [['', 'Усі'], ['character', 'Персонажі'], ['species', 'Види'], ['general', 'Загальні'], ['other', 'Інші']], def: '' },
-      { k: 'limit', label: 'Скільки найчастіших', type: 'number', def: 40 },
-      { k: 'count', label: 'Показувати кількість', type: 'bool', def: true },
-      { k: 'target', label: 'Після вибору перейти на сторінку (id)', type: 'text' },
-    ],
-    async render(el, p, ctx) {
-      el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
-      let tags;
-      try { tags = await RT.tags(); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-      const draw = () => {
-        let t = tags.filter(x => !p.category || x.category === p.category).slice();
-        t.sort((a, b) => (b.usage_count || 0) - (a.usage_count || 0));
-        if (+p.limit > 0) t = t.slice(0, +p.limit);
-        const cur = (RT.state.filter || {}).tag_id;
-        el.innerHTML = t.length ? `<div class="uirt-chips">${t.map(x => `<button class="uirt-chip ${x.id === cur ? 'on' : ''}" data-id="${x.id}">${esc(x.name)} ${p.count ? `<b>${x.usage_count || 0}</b>` : ''}</button>`).join('')}</div>`
-          : '<span class="uirt-muted">Тегів поки немає</span>';
-        el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => {
-          const x = tags.find(y => String(y.id) === b.dataset.id);
-          ctx.setFilter(cur === x.id ? {} : { tag_id: x.id, tag: x.name });
-          if (p.target) ctx.go(p.target);
-        });
-      };
-      ctx.on('filter', draw);
-      draw();
     },
   };
 
