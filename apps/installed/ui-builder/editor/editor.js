@@ -373,6 +373,7 @@
       user: E.me, role: E.viewRole, pages, page: pg, layout: E.layout, editing: true,
       go: id => { const i = pages.findIndex(p => p.id === id); if (i >= 0) { E.page = i; E.sel = null; renderAll(); } },
     });
+    RT.ctx = ctx;
     C.innerHTML = `<div class="uirt-root"><div class="uirt-page" id="uib-page"></div></div>`;
     applyCanvasTheme();
     const P = $('#uib-page');

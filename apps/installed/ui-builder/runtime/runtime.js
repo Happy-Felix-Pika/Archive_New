@@ -175,7 +175,7 @@
       const it = this.items[this.idx], v = this.el;
       if (!it || !v) return;
       const stage = v.querySelector('.stage'), bar = v.querySelector('.bar');
-      stage.innerHTML = ''; bar.innerHTML = `<span>${this.idx + 1} / ${this.items.length}</span>`;
+      stage.innerHTML = ""; bar.style.flexDirection = ""; bar.style.alignItems = ""; bar.innerHTML = `<span>${this.idx + 1} / ${this.items.length}</span>`;
       if (it.gallery) {
         let m = {};
         try { m = await RT.api(RT.galUrl(it, 'meta')); } catch (e) { /* без опису */ }
@@ -185,16 +185,70 @@
           : `<img class="media" src="${src}" alt="">`;
         const links = (m.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label || l.site)}</a>`);
         if (!links.length && m.post_url) links.push(`<a href="${esc(m.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>`);
-        bar.innerHTML += (it.ext && it.ext !== 'local' ? '' : ` <button class="uirt-btn ghost" data-fav style="color:#fff;padding:4px 10px">${m.is_favorite ? '★' : '☆'}</button>`)
-          + (m.artist ? ` <b>${esc(m.artist)}</b>` : '') + ` <span style="opacity:.7">${esc(m.filename || '')}</span> `
-          + links.join(' ') + ` <a href="${src}" download style="margin-left:auto">⬇ завантажити</a>`;
-        const fb = bar.querySelector('[data-fav]');
-        if (fb) fb.onclick = async () => {
-          try {
-            const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' });
-            fb.textContent = r.is_favorite ? '★' : '☆';
-          } catch (e) { fb.title = e.message; }
+        const local = !it.ext || it.ext === 'local';
+        const ctx = RT.ctx || {}, role = ctx.role || 'user', mod = ['moderator', 'admin'].includes(role);
+        const tags = m.tags || [], pools = m.pools || [], sugg = m.tag_suggestions || [];
+        bar.style.flexDirection = 'column'; bar.style.alignItems = 'stretch';
+        bar.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <span>${this.idx + 1} / ${this.items.length}</span>
+            ${local ? `<b data-v="fav" style="cursor:pointer;font-size:1.3em" title="Улюблене">${m.is_favorite ? '★' : '☆'}</b>` : ''}
+            ${m.artist ? `<a data-v="artist" style="cursor:pointer;color:#fff;text-decoration:underline" title="Усі роботи автора">${esc(m.artist)}</a>` : ''}
+            ${local && m.artist_id && RT.hasApp('furry') ? `<b data-v="afav" style="cursor:pointer" title="Улюблений автор">${m.artist_fav ? '💜' : '🤍'}</b>` : ''}
+            ${pools.map(pl => `<a data-pool="${esc(pl.name || pl)}" style="cursor:pointer;color:#fff">📖 ${esc(pl.name || pl)}${pl.page ? ' · ' + pl.page + (pl.total ? '/' + pl.total : '') : ''}</a>`).join(' ')}
+            <span style="opacity:.6;font-size:.85em">${esc(m.filename || '')}${m.width ? ` · ${m.width}×${m.height}` : ''}</span>
+            <span style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${links.join(' ')}
+              ${local ? '<a data-v="share" style="cursor:pointer" title="Публічне посилання">🔗 поділитися</a>' : ''}
+              ${local && mod ? '<a data-v="edit" style="cursor:pointer">✎ правити</a><a data-v="del" style="cursor:pointer;color:#ff8080">🗑 видалити</a>' : ''}
+              <a href="${src}" download>⬇ завантажити</a></span></div>
+          ${tags.length || local ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;max-height:80px;overflow:auto">
+            ${tags.map(t => `<span class="uirt-chip" data-tag="${t.id}" data-tn="${esc(t.name)}" style="background:#fff2;color:#fff;font-size:.78em">${esc(t.name)}${local && mod ? ` <b data-rm="${t.id}" style="cursor:pointer;opacity:.7">×</b>` : ''}</span>`).join('')}
+            ${sugg.map(sg => `<span class="uirt-chip" style="background:#fff1;color:#fffa;font-size:.78em;border:1px dashed #fff5">${sg.action === 'remove' ? '−' : '+'} ${esc(sg.tag_name)} (чекає)</span>`).join('')}
+            ${local ? `<form data-v="addtag" style="display:inline-flex;gap:4px"><input class="uirt-input" placeholder="${mod ? '+ тег' : '+ запропонувати тег'}" style="width:150px;padding:3px 8px;font-size:.8em;background:#0006;color:#fff;border-color:#fff3"></form>` : ''}</div>` : ''}`;
+        const on = (k, fn) => { const x = bar.querySelector(`[data-v="${k}"]`); if (x) x.onclick = fn; };
+        const refresh = () => this.show();
+        on('fav', async () => { try { const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' }); bar.querySelector('[data-v="fav"]').textContent = r.is_favorite ? '★' : '☆'; } catch (e) { RT.toast(e.message, true); } });
+        on('afav', async () => { try { const r = await RT.api(`/api/artists/${m.artist_id}/favorite`, { method: 'POST' }); bar.querySelector('[data-v="afav"]').textContent = (r.fav ?? !m.artist_fav) ? '💜' : '🤍'; m.artist_fav = r.fav; delete _cache.artists; } catch (e) { RT.toast(e.message, true); } });
+        on('artist', () => { if (!ctx.setFilter || !m.artist_id) return; this.close(); ctx.setFilter({ artist_id: m.artist_id, artist: m.artist }); });
+        bar.querySelectorAll('[data-pool]').forEach(a => a.onclick = () => { if (!ctx.setFilter) return; this.close(); ctx.setFilter({ artist_id: m.artist_id, artist: m.artist, pool: a.dataset.pool }); });
+        bar.querySelectorAll('[data-tag]').forEach(c => c.onclick = e => {
+          if (e.target.dataset.rm) return;
+          if (!ctx.setFilter) return;
+          this.close(); ctx.setFilter({ tag_id: +c.dataset.tag, tag: c.dataset.tn });
+        });
+        bar.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => {
+          try { await RT.api(`/api/download/${it.gallery}/tags/${x.dataset.rm}`, { method: 'DELETE' }); delete _cache.tags; refresh(); } catch (e) { RT.toast(e.message, true); }
+        });
+        const fm = bar.querySelector('[data-v="addtag"]');
+        if (fm) fm.onsubmit = async e => {
+          e.preventDefault();
+          const name = fm.querySelector('input').value.trim();
+          if (!name) return;
+          try { const r = await RT.api(`/api/download/${it.gallery}/tags/add`, { method: 'POST', body: { name } }); RT.toast(r.suggested ? '✓ Запропоновано — модератор вирішить' : '✓ Тег додано'); delete _cache.tags; refresh(); }
+          catch (x) { RT.toast(x.message, true); }
         };
+        on('share', async () => {
+          try {
+            const r = await RT.api('/api/shares', { method: 'POST', body: { file_id: it.gallery } });
+            try { await navigator.clipboard.writeText(r.url); RT.toast('🔗 Посилання скопійовано'); } catch (e) { prompt('Публічне посилання:', r.url); }
+          } catch (e) { RT.toast(e.message, true); }
+        });
+        on('edit', async () => {
+          const artist = prompt('Автор:', m.artist || ''); if (artist === null) return;
+          const source = prompt('Джерело (e621, inkbunny, …):', m.source || ''); if (source === null) return;
+          const post_url = prompt('Посилання на пост:', m.post_url || ''); if (post_url === null) return;
+          try { await RT.api(`/api/download/${it.gallery}/meta`, { method: 'POST', body: { artist_name: artist, source, post_url } }); delete _cache.artists; RT.toast('✓ Збережено'); refresh(); }
+          catch (e) { RT.toast(e.message, true); }
+        });
+        on('del', async () => {
+          if (!confirm(`Видалити «${m.filename}»? Файл піде в кошик.`)) return;
+          try {
+            await RT.api('/api/download/' + it.gallery, { method: 'DELETE' });
+            RT.toast('🗑 У кошику');
+            this.items.splice(this.idx, 1);
+            if (ctx.emit) ctx.emit('filter', RT.state.filter || {});
+            if (!this.items.length) this.close(); else { this.idx = this.idx % this.items.length; this.show(); }
+          } catch (e) { RT.toast(e.message, true); }
+        });
       } else if (it.url) {
         // адреса без розширення (напр. файл з черги) — пробуємо як картинку, не вийшло — як відео
         stage.innerHTML = `<img class="media" src="${esc(it.url)}" alt="">`;
@@ -901,38 +955,190 @@
       { k: 'root', label: 'Коренева тека (порожньо — весь архів)', type: 'text' },
       { k: 'crumbs', label: 'Шлях угорі', type: 'bool', def: true },
       { k: 'names', label: 'Підписи файлів', type: 'bool', def: false },
-      sizeProp,
+      { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 },
+      { k: 'tbSource', label: 'Панель: вибір бібліотеки (своя / підключені)', type: 'bool', def: false },
+      { k: 'tbView', label: 'Панель: плитки / список, сортування, пошук', type: 'bool', def: false },
+      { k: 'tbFavs', label: 'Панель: ★ улюблені теки', type: 'bool', def: false },
+      { k: 'tbManage', label: 'Керування (модератори): нова тека, виділення, перенести, видалити, завантажити сюди', type: 'bool', def: false },
+      { k: 'tbShare', label: 'Поділитися текою / мої посилання', type: 'bool', def: false },
+      { k: 'tbExclude', label: 'Виключати теки зі сканування (адмін)', type: 'bool', def: false },
     ],
-    render(el, p) {
+    render(el, p, ctx) {
       const root = String(p.root || '').replace(/^\/+|\/+$/g, '');
-      let path = root;
-      const go = async to => {
-        path = to;
+      const mod = ['moderator', 'admin'].includes(ctx.role), adm = ctx.role === 'admin';
+      const S = { path: root, source: 'local', view: 'grid', sort: 'name', q: '', sel: new Set(), last: -1, excluded: new Set() };
+      const api = (kind, path) => S.source === 'local' ? `/api/catalog/${kind}?path=${encodeURIComponent(path)}`
+        : `/api/external-archives/${encodeURIComponent(S.source)}/catalog/${kind}?path=${encodeURIComponent(path)}`;
+      const join = n => (S.path ? S.path + '/' : '') + n;
+      let files = [], folders = [];
+
+      const load = async () => {
         el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
         let r;
-        try { r = await RT.api('/api/catalog/list?path=' + encodeURIComponent(path)); }
-        catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-        const files = (r.files || []), folders = (r.folders || []);
-        const join = n => (path ? path + '/' : '') + n;
-        let crumbs = '';
-        if (p.crumbs) {
-          const rel = path.slice(root.length).replace(/^\//, '');
-          const parts = rel ? rel.split('/') : [];
-          let acc = root;
-          crumbs = `<div class="uirt-crumbs"><a data-go="${esc(root)}">🏠 ${esc(root || 'Архів')}</a>` +
-            parts.map(x => { acc = (acc ? acc + '/' : '') + x; return ` / <a data-go="${esc(acc)}">${esc(x)}</a>`; }).join('') + '</div>';
-        }
-        el.innerHTML = crumbs + `<div class="uirt-grid" ${+p.tile ? `style="--tile:${+p.tile}px"` : ''}>` +
-          (path !== root ? `<div class="uirt-folder" data-go="${esc(path.split('/').slice(0, -1).join('/'))}"><span class="i">⬑</span>Назад</div>` : '') +
-          folders.map(f => `<div class="uirt-folder" data-go="${esc(join(f.name))}"><span class="i">📁</span>${esc(f.name)}</div>`).join('') +
-          files.map((f, i) => `<a class="uirt-tile" data-i="${i}"><img loading="lazy" src="/api/catalog/thumb?path=${encodeURIComponent(join(f.name))}" alt="">
-            ${VIDEO.test(f.name) ? '<span class="vid">▶</span>' : ''}${p.names ? `<span class="cap">${esc(f.name)}</span>` : ''}</a>`).join('') +
-          '</div>' + (!files.length && !folders.length ? '<div class="uirt-muted">Тека порожня</div>' : '');
-        el.querySelectorAll('[data-go]').forEach(a => a.onclick = () => go(a.dataset.go));
-        const items = files.map(f => ({ path: join(f.name) }));
-        el.querySelectorAll('[data-i]').forEach(a => a.onclick = () => RT.viewer.open(items, +a.dataset.i));
+        try {
+          r = await RT.api(api('list', S.path));
+          if (p.tbExclude && adm && S.source === 'local' && !S.path) {
+            const ex = await RT.api('/api/catalog/excluded-folders').catch(() => []);
+            S.excluded = new Set((Array.isArray(ex) ? ex : (ex.folders || [])).map(x => x.folder || x.name || x));
+          }
+        } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        files = r.files || []; folders = r.folders || [];
+        S.sel.clear(); S.last = -1;
+        draw();
       };
-      go(path);
+
+      const sorted = () => {
+        const q = S.q.toLowerCase();
+        const f = files.filter(x => !q || x.name.toLowerCase().includes(q));
+        const d = folders.filter(x => !q || x.name.toLowerCase().includes(q));
+        const by = { name: (a, b) => a.name.localeCompare(b.name), date: (a, b) => (b.mtime || 0) - (a.mtime || 0), size: (a, b) => (b.size || 0) - (a.size || 0) }[S.sort];
+        return { f: f.sort(by), d: d.sort((a, b) => a.name.localeCompare(b.name)) };
+      };
+
+      const draw = async () => {
+        const { f, d } = sorted();
+        const local = S.source === 'local';
+        let archives = [];
+        if (p.tbSource) archives = await RT.cached('ext-archives', () => RT.api('/api/external-archives')).catch(() => []);
+        let favs = [];
+        if (p.tbFavs && local) favs = await RT.api('/api/fav-folders').catch(() => []);
+        const rel = S.path.slice(root.length).replace(/^\//, ''), parts = rel ? rel.split('/') : [];
+        let acc = root;
+        const crumbs = p.crumbs ? `<div class="uirt-crumbs"><a data-go="${esc(root)}">🏠 ${esc(root || 'Архів')}</a>` +
+          parts.map(x => { acc = (acc ? acc + '/' : '') + x; return ` / <a data-go="${esc(acc)}">${esc(x)}</a>`; }).join('') + '</div>' : '';
+        const isFav = favs.some(x => (x.path || x.rel_path) === S.path);
+        const tile = +p.tile ? `style="--tile:${+p.tile}px"` : '';
+        const selMode = S.sel.size > 0;
+        el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+            ${p.tbSource ? `<select class="uirt-input" data-src style="width:auto"><option value="local">📁 Моя бібліотека</option>${archives.map(a => `<option value="${esc(a.id)}">🔗 ${esc(a.label)}</option>`).join('')}</select>` : ''}
+            ${p.tbView ? `<input class="uirt-input" data-q placeholder="Пошук у теці…" value="${esc(S.q)}" style="width:180px">
+              <select class="uirt-input" data-sort style="width:auto"><option value="name">За назвою</option><option value="date">Нові спершу</option><option value="size">Більші спершу</option></select>
+              <button class="uirt-btn ghost" data-view title="Плитки / список">${S.view === 'grid' ? '☰' : '▦'}</button>` : ''}
+            ${p.tbFavs && local && S.path ? `<button class="uirt-btn ghost" data-favthis title="Улюблена тека">${isFav ? '★' : '☆'}</button>` : ''}
+            ${p.tbShare && local && S.path ? '<button class="uirt-btn ghost" data-share>🔗 Поділитися текою</button>' : ''}
+            ${p.tbShare && local ? '<button class="uirt-btn ghost" data-shares>Мої посилання</button>' : ''}
+            ${p.tbManage && mod && local ? `<button class="uirt-btn ghost" data-mk>＋ Тека</button><label class="uirt-btn ghost" style="cursor:pointer">⬆ Завантажити сюди<input type="file" multiple hidden data-up></label>
+              <button class="uirt-btn ghost" data-all>Виділити все</button>` : ''}</div>
+          ${p.tbFavs && local && favs.length ? `<div class="uirt-chips">${favs.map(x => `<span class="uirt-chip" data-go="${esc(x.path || x.rel_path)}">★ ${esc(x.label || x.path || x.rel_path)}</span>`).join('')}</div>` : ''}
+          ${selMode ? `<div class="uirt-card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-color:var(--u-accent)">
+            <b>Виділено: ${S.sel.size}</b><button class="uirt-btn" data-mv>↪ Перенести…</button><button class="uirt-btn" data-del style="background:#c0392b">🗑 Видалити</button>
+            <button class="uirt-btn ghost" data-clr>Зняти виділення</button><span class="uirt-muted" style="font-size:.82em">Shift — виділити підряд</span></div>` : ''}
+          ${crumbs}
+          ${S.view === 'list' ? '<div class="uirt-list">' : `<div class="uirt-grid" ${tile}>`}
+          ${S.path !== root ? (S.view === 'list' ? `<div class="row" data-go="${esc(S.path.split('/').slice(0, -1).join('/'))}">⬑ Назад</div>` : `<div class="uirt-folder" data-go="${esc(S.path.split('/').slice(0, -1).join('/'))}"><span class="i">⬑</span>Назад</div>`) : ''}
+          ${d.map((x, i) => {
+            const key = 'd:' + join(x.name), on = S.sel.has(key), ex = S.excluded.has(x.name);
+            const extra = (p.tbExclude && adm && local && !S.path ? `<b data-ex="${esc(x.name)}" title="${ex ? 'Повернути в сканування' : 'Виключити зі сканування'}" style="cursor:pointer">${ex ? '🚫' : '👁'}</b>` : '');
+            return S.view === 'list'
+              ? `<div class="row ${on ? 'on' : ''}" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}"><span>📁 ${esc(x.name)}${ex ? ' <span class="uirt-muted">(не сканується)</span>' : ''}</span>${extra}</div>`
+              : `<div class="uirt-folder" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}" style="${on ? 'outline:3px solid var(--u-accent)' : ''}${ex ? ';opacity:.5' : ''}"><span class="i">📁</span>${esc(x.name)}${extra}</div>`;
+          }).join('')}
+          ${f.map((x, i) => {
+            const key = 'f:' + join(x.name), on = S.sel.has(key), n = d.length + i;
+            const vid = VIDEO.test(x.name);
+            return S.view === 'list'
+              ? `<div class="row ${on ? 'on' : ''}" data-file="${i}" data-k="${esc(key)}" data-n="${n}"><span style="overflow:hidden;text-overflow:ellipsis">${vid ? '🎞' : '🖼'} ${esc(x.name)}</span><span class="uirt-muted" style="white-space:nowrap">${x.size ? Math.round(x.size / 1024) + ' КБ' : ''}</span></div>`
+              : `<a class="uirt-tile" data-file="${i}" data-k="${esc(key)}" data-n="${n}" style="${on ? 'outline:3px solid var(--u-accent)' : ''}"><img data-th="${esc(api('thumb', join(x.name)))}" alt="">
+                ${vid ? '<span class="vid">▶</span>' : ''}${x.is_favorite ? '<span class="vid" style="left:6px;right:auto">★</span>' : ''}${p.names ? `<span class="cap">${esc(x.name)}</span>` : ''}</a>`;
+          }).join('')}</div>
+          ${!f.length && !d.length ? '<div class="uirt-muted">Тека порожня</div>' : ''}`;
+        el.querySelectorAll('img[data-th]').forEach(i => RT.thumb(i, i.dataset.th));
+        const srcSel = el.querySelector('[data-src]');
+        if (srcSel) { srcSel.value = S.source; srcSel.onchange = () => { S.source = srcSel.value; S.path = ''; load(); }; }
+        const sortSel = el.querySelector('[data-sort]');
+        if (sortSel) { sortSel.value = S.sort; sortSel.onchange = () => { S.sort = sortSel.value; draw(); }; }
+        const q = el.querySelector('[data-q]');
+        if (q) q.onchange = () => { S.q = q.value; draw(); };
+        const on = (sel, fn) => { const b = el.querySelector(sel); if (b) b.onclick = fn; };
+        on('[data-view]', () => { S.view = S.view === 'grid' ? 'list' : 'grid'; draw(); });
+        el.querySelectorAll('[data-go]').forEach(a => a.onclick = () => { S.path = a.dataset.go; load(); });
+        // клік: відкрити / з виділенням — виділити (Shift — підряд)
+        const items = [...el.querySelectorAll('[data-n]')];
+        const toggle = (node, e) => {
+          const n = +node.dataset.n;
+          if (e.shiftKey && S.last >= 0) {
+            const [a, b] = [Math.min(S.last, n), Math.max(S.last, n)];
+            items.filter(x => +x.dataset.n >= a && +x.dataset.n <= b).forEach(x => S.sel.add(x.dataset.k));
+          } else if (S.sel.has(node.dataset.k)) S.sel.delete(node.dataset.k); else S.sel.add(node.dataset.k);
+          S.last = n;
+          draw();
+        };
+        el.querySelectorAll('[data-dir]').forEach(a => a.onclick = e => {
+          if (e.target.dataset.ex) return;
+          if (p.tbManage && mod && local && (S.sel.size || e.shiftKey || e.ctrlKey || e.metaKey)) { toggle(a, e); return; }
+          S.path = join(a.dataset.dir); load();
+        });
+        const viewItems = f.map(x => (x.id && local ? { gallery: x.id } : { path: join(x.name), ...(local ? {} : { url: api('file', join(x.name)) }) }));
+        el.querySelectorAll('[data-file]').forEach(a => a.onclick = e => {
+          if (p.tbManage && mod && local && (S.sel.size || e.shiftKey || e.ctrlKey || e.metaKey)) { toggle(a, e); return; }
+          const it = viewItems[+a.dataset.file];
+          RT.viewer.open(viewItems.map(v => v.url ? { url: v.url } : v), +a.dataset.file);
+        });
+        el.querySelectorAll('[data-ex]').forEach(b => b.onclick = async e => {
+          e.stopPropagation();
+          const name = b.dataset.ex, exclude = !S.excluded.has(name);
+          if (exclude && !confirm(`Виключити «${name}» зі сканування? Файли лишаються на диску, просто архів їх не індексує.`)) return;
+          try { await RT.api('/api/catalog/toggle-exclude', { method: 'POST', body: { folder: name, exclude } }); load(); } catch (x) { RT.toast(x.message, true); }
+        });
+        on('[data-favthis]', async () => { try { await RT.api('/api/fav-folders', { method: 'POST', body: { path: S.path, source: 'local' } }); draw(); } catch (e) { RT.toast(e.message, true); } });
+        on('[data-share]', async () => {
+          try { const r = await RT.api('/api/shares', { method: 'POST', body: { folder: S.path } }); try { await navigator.clipboard.writeText(r.url); RT.toast('🔗 Посилання на теку скопійовано'); } catch (e) { prompt('Публічне посилання:', r.url); } }
+          catch (e) { RT.toast(e.message, true); }
+        });
+        on('[data-shares]', async () => {
+          let rows = [];
+          try { rows = await RT.api('/api/shares'); } catch (e) { RT.toast(e.message, true); return; }
+          const m = document.createElement('div');
+          m.className = 'uirt-viewer'; m.style.background = 'rgba(0,0,0,.6)';
+          m.innerHTML = `<div class="uirt-card" style="width:min(620px,94vw);max-height:80vh;overflow:auto;color:var(--u-text)"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>🔗 Мої посилання</b><button class="uirt-btn ghost" data-x>✕</button></div>
+            ${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--u-border)" data-s="${r.id}"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>${r.kind === 'folder' ? '📁' : '🖼'} ${esc(r.path || '')}</b><div class="uirt-muted" style="font-size:.8em">${esc(r.url)} · переглядів ${r.views}</div></div>
+              <button class="uirt-btn ghost" data-c="${esc(r.url)}">Копіювати</button><button class="uirt-btn ghost" data-r>✕</button></div>`).join('') || '<div class="uirt-muted">Посилань ще немає</div>'}</div>`;
+          document.body.appendChild(m);
+          m.onclick = e => { if (e.target === m) m.remove(); };
+          m.querySelector('[data-x]').onclick = () => m.remove();
+          m.querySelectorAll('[data-c]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.c).then(() => RT.toast('Скопійовано')).catch(() => prompt('Посилання:', b.dataset.c)));
+          m.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => { const row = b.closest('[data-s]'); await RT.api('/api/shares/' + row.dataset.s, { method: 'DELETE' }).catch(e => RT.toast(e.message, true)); row.remove(); });
+        });
+        on('[data-mk]', async () => {
+          const name = prompt('Назва нової теки:');
+          if (!name) return;
+          try { await RT.api('/api/catalog/mkdir', { method: 'POST', body: { path: join(name.trim()) } }); load(); } catch (e) { RT.toast(e.message, true); }
+        });
+        const up = el.querySelector('[data-up]');
+        if (up) up.onchange = async () => {
+          let ok = 0;
+          for (const file of up.files) {
+            const fd = new FormData(); fd.append('file', file); fd.append('folder', S.path);
+            const r = await fetch('/api/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
+            if (r.ok) ok++; else RT.toast(file.name + ': ' + ((await r.json().catch(() => ({}))).error || r.status), true);
+          }
+          RT.toast(`⬆ Завантажено: ${ok}`);
+          load();
+        };
+        on('[data-all]', () => { items.forEach(x => S.sel.add(x.dataset.k)); draw(); });
+        on('[data-clr]', () => { S.sel.clear(); draw(); });
+        const selected = () => [...S.sel].map(k => ({ dir: k.startsWith('d:'), path: k.slice(2) }));
+        on('[data-del]', async () => {
+          const sel = selected();
+          if (!confirm(`Видалити ${sel.length} (тек: ${sel.filter(x => x.dir).length})? Файли підуть у кошик.`)) return;
+          try {
+            const fl = sel.filter(x => !x.dir).map(x => x.path);
+            for (let i = 0; i < fl.length; i += 25) { RT.toast(`Видаляю ${i} з ${fl.length}…`); await RT.api('/api/catalog/delete', { method: 'POST', body: { paths: fl.slice(i, i + 25) } }); }
+            for (const x of sel.filter(y => y.dir)) await RT.api('/api/catalog/delete-folder', { method: 'POST', body: { path: x.path } });
+            RT.toast('🗑 Готово'); load();
+          } catch (e) { RT.toast(e.message, true); load(); }
+        });
+        on('[data-mv]', async () => {
+          const dest = prompt('Куди перенести? Шлях теки від кореня архіву (напр. @wolf/Серія). Порожньо — у корінь.', S.path);
+          if (dest === null) return;
+          const paths = selected().map(x => x.path);
+          try {
+            for (let i = 0; i < paths.length; i += 25) { RT.toast(`Переношу ${i} з ${paths.length}…`); await RT.api('/api/catalog/move', { method: 'POST', body: { paths: paths.slice(i, i + 25), dest: dest.trim() } }); }
+            RT.toast('↪ Перенесено'); load();
+          } catch (e) { RT.toast(e.message, true); load(); }
+        });
+      };
+      load();
     },
   };
 
@@ -1521,6 +1727,7 @@
     layout = RT.normalize(layout);
     root.classList.add('uirt-root');
     RT.applyTheme(root, layout.theme);
+    RT.applyTheme(document.documentElement, layout.theme);  // переглядач і вікна — поза root
     document.body.style.margin = '0';
     document.body.style.background = layout.theme.bg;
     injectCss('uirt-base', RT.baseCss);
