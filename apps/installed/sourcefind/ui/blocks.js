@@ -38,4 +38,47 @@
       });
     },
   };
+
+  RT.blocks['sourcefind-panel'] = {
+    label: 'Пошук джерел — запуск і налаштування', icon: '🔎', group: 'admin',
+    props: [
+      { k: 'settings', label: 'Налаштування (ключ FuzzySearch, IQDB, Fluffle)', type: 'bool', def: true },
+      { k: 'folder', label: 'Поле «лише ця тека»', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (!['moderator', 'admin'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
+      const draw = async () => {
+        let s;
+        try { s = await RT.api('/api/apps/sourcefind/status'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        const c = s.counts || {}, j = s.job;
+        const running = j && ['pending', 'running'].includes(j.status);
+        el.innerHTML = `<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px">
+            <span>Без джерела: <b>${s.todo ?? '…'}</b></span>${Object.entries(c).map(([k, v]) => `<span class="uirt-muted">${esc(k)}: ${v}</span>`).join('')}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${p.folder ? '<input class="uirt-input" data-folder placeholder="Лише ця тека (необов’язково)" style="width:240px">' : ''}
+            <label style="display:flex;gap:4px;align-items:center;font-size:.88em"><input type="checkbox" data-re> перевірити й оброблені</label>
+            <button class="uirt-btn" data-run ${running ? 'disabled' : ''}>🔎 Шукати джерела</button>
+            <span class="uirt-muted">${j ? esc((j.message || j.status) + (j.progress != null ? ' · ' + j.progress + '%' : '')) : ''}</span></div>
+          ${p.settings ? `<form style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input class="uirt-input" data-fz type="password" placeholder="Ключ FuzzySearch${s.has_fuzzy_key ? ' (збережено)' : ''}" style="width:260px">
+            <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-iq ${s.use_iqdb ? 'checked' : ''}> IQDB</label>
+            <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-fl ${s.use_fluffle ? 'checked' : ''}> Fluffle</label>
+            <button class="uirt-btn ghost">💾 Зберегти</button><span class="ok uirt-muted"></span></form>` : ''}`;
+        el.querySelector('[data-run]').onclick = async () => {
+          try { await RT.api('/api/apps/sourcefind/run', { method: 'POST', body: { folder: (el.querySelector('[data-folder]') || {}).value || '', recheck: el.querySelector('[data-re]').checked } }); draw(); }
+          catch (e) { alert(e.message); }
+        };
+        const fm = el.querySelector('form');
+        if (fm) fm.onsubmit = async e => {
+          e.preventDefault();
+          const body = { use_iqdb: fm.querySelector('[data-iq]').checked, use_fluffle: fm.querySelector('[data-fl]').checked };
+          const fz = fm.querySelector('[data-fz]').value.trim();
+          if (fz) body.fuzzy_key = fz;
+          try { await RT.api('/api/apps/sourcefind/settings', { method: 'POST', body }); fm.querySelector('.ok').textContent = '✓'; } catch (x) { alert(x.message); }
+        };
+      };
+      draw();
+      const t = !ctx.editing ? setInterval(() => { if (!el.querySelector('input:focus')) draw(); }, 5000) : null;
+      return () => clearInterval(t);
+    },
+  };
 })();

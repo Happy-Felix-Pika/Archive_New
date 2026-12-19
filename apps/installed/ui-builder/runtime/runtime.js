@@ -692,8 +692,10 @@
     ['overview', 'Огляд'], ['modlog', 'Журнал модераторів'], ['trash', 'Кошик'], ['config', 'Конфіг'],
     ['access-codes', 'Користувачі й доступ'], ['apps', 'Застосунки'],
   ];
+  // Застарілий: усе тепер є окремими блоками. Лишається, щоб не зламати вже
+  // зібрані інтерфейси, але в палітрі його немає.
   blocks.standard = {
-    label: 'Сторінка стандартного інтерфейсу', icon: '🧩', group: 'data',
+    label: 'Сторінка стандартного інтерфейсу', icon: '🧩', group: 'data', hidden: true,
     props: [
       { k: 'page', label: 'Сторінка', type: 'select', options: RT.standardPages, def: 'pending' },
       { k: 'custom', label: 'Або id сторінки застосунку (напр. app-sourcefind-main)', type: 'text' },
@@ -705,6 +707,370 @@
       const h = +p.height ? p.height + 'px' : (ctx.editing ? '420px' : 'calc(100vh - 120px)');
       el.innerHTML = `<iframe src="/ui/ui-standard?embed=${encodeURIComponent(page)}" style="width:100%;height:${h};border:0;border-radius:var(--u-radius);background:var(--u-panel);display:block" loading="lazy"></iframe>`;
       if (ctx.editing) el.insertAdjacentHTML('beforeend', '<div class="uirt-muted" style="font-size:.8em;margin-top:4px">Стандартний інтерфейс має бути увімкнений у «Застосунках».</div>');
+    },
+  };
+
+  // ── адміністрування (ядро) ──────────────────────────────────────
+  const ADM = ['admin'], MODR = ['moderator', 'admin'];
+  const only = (el, ctx, roles) => {
+    if (roles.includes(ctx.role)) return false;
+    el.innerHTML = `<span class="uirt-muted">Лише для ${roles.length === 1 ? 'адміна' : 'модераторів і адміна'}</span>`;
+    return true;
+  };
+  const dt = s => { try { return new Date(s).toLocaleString(); } catch (e) { return s || ''; } };
+  const sz = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.round((n || 0) / 1024) + ' КБ';
+  const busy = async (btn, fn) => {
+    btn.disabled = true;
+    const t = btn.textContent;
+    btn.textContent = '⏳';
+    try { return await fn(); } catch (e) { alert(e.message); } finally { btn.disabled = false; btn.textContent = t; }
+  };
+
+  blocks.recent = {
+    label: 'Останні файли', icon: '◎', group: 'admin',
+    props: [
+      { k: 'limit', label: 'Скільки', type: 'number', def: 50 },
+      { k: 'view', label: 'Вигляд', type: 'select', options: [['list', 'Список'], ['tiles', 'Плитки']], def: 'list' },
+      { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
+      let rows;
+      try { rows = await RT.api('/api/recent'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      rows = (rows || []).slice(0, Math.max(1, +p.limit || 50));
+      const ids = rows.map(r => ({ gallery: r.id }));
+      el.innerHTML = !rows.length ? '<span class="uirt-muted">Поки нічого</span>' : p.view === 'tiles'
+        ? `<div class="uirt-grid" ${+p.tile ? `style="--tile:${+p.tile}px"` : ''}>${rows.map((r, i) => `<a class="uirt-tile" data-i="${i}"><img loading="lazy" src="/api/gallery/thumb/${r.id}" alt=""><span class="cap">@${esc(r.artist_name)}</span></a>`).join('')}</div>`
+        : `<div class="uirt-list">${rows.map((r, i) => `<div class="row" data-i="${i}"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>@${esc(r.artist_name)}</b> ${esc(r.filename)}</span><span class="uirt-muted" style="white-space:nowrap">${esc(r.source || '')} · ${dt(r.downloaded_at)}</span></div>`).join('')}</div>`;
+      el.querySelectorAll('[data-i]').forEach(x => x.onclick = () => RT.viewer.open(ids, +x.dataset.i));
+    },
+  };
+
+  blocks.jobs = {
+    label: 'Фонові задачі', icon: '⚙', group: 'admin',
+    props: [
+      { k: 'limit', label: 'Скільки останніх', type: 'number', def: 15 },
+      { k: 'poll', label: 'Оновлювати, сек', type: 'number', def: 3 },
+      { k: 'cancel', label: 'Кнопка «Скасувати»', type: 'bool', def: true },
+    ],
+    render(el, p, ctx) {
+      if (only(el, ctx, MODR)) return;
+      const ICON = { running: '⏳', queued: '🕒', done: '✓', failed: '✕', error: '✕', cancelled: '⊘' };
+      const draw = async () => {
+        let rows = [];
+        try { rows = await RT.api('/api/jobs?limit=' + Math.max(1, +p.limit || 15)); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        el.innerHTML = rows.length ? '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(j => `<div class="uirt-card" style="padding:9px 12px">
+          <div style="display:flex;gap:8px;align-items:center"><b>${ICON[j.status] || '•'} ${esc(j.type || j.kind || 'задача')}</b>
+            <span class="uirt-muted" style="font-size:.82em">${dt(j.created_at)}</span><span style="margin-left:auto">${j.progress != null ? j.progress + '%' : ''}</span>
+            ${p.cancel && ['running', 'queued'].includes(j.status) ? `<button class="uirt-btn ghost" data-c="${j.id}">Скасувати</button>` : ''}</div>
+          ${['running', 'queued'].includes(j.status) ? `<div style="height:4px;background:var(--u-border);border-radius:3px;margin-top:6px"><div style="height:100%;width:${+j.progress || 0}%;background:var(--u-accent);border-radius:3px"></div></div>` : ''}
+          ${j.message || j.error ? `<div class="${j.error ? 'uirt-err' : 'uirt-muted'}" style="font-size:.85em;margin-top:4px">${esc(j.error || j.message)}</div>` : ''}</div>`).join('') + '</div>'
+          : '<span class="uirt-muted">Задач ще не було</span>';
+        el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => busy(b, async () => { await RT.api(`/api/jobs/${b.dataset.c}/cancel`, { method: 'POST' }); draw(); }));
+      };
+      draw();
+      const t = !ctx.editing && +p.poll > 0 ? setInterval(draw, Math.max(1, +p.poll) * 1000) : null;
+      return () => clearInterval(t);
+    },
+  };
+
+  blocks.trash = {
+    label: 'Кошик', icon: '🗑', group: 'admin',
+    props: [
+      { k: 'thumb', label: 'Мініатюри', type: 'bool', def: true },
+      { k: 'empty', label: 'Кнопка «Очистити кошик» (адмін)', type: 'bool', def: true },
+      { k: 'remove', label: 'Кнопка «Видалити назавжди» (адмін)', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, MODR)) return;
+      const load = async () => {
+        el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
+        let rows;
+        try { rows = await RT.api('/api/trash'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        const adm = ctx.role === 'admin';
+        // видалена тека — одним рядком
+        const items = [], batches = {};
+        rows.forEach(r => {
+          if (r.folder_batch) {
+            if (!batches[r.folder_batch]) { batches[r.folder_batch] = { batch: r.folder_batch, folder: r.folder_rel, n: 0, size: 0, at: r.deleted_at }; items.push(batches[r.folder_batch]); }
+            batches[r.folder_batch].n++; batches[r.folder_batch].size += r.size_bytes || 0;
+          } else items.push(r);
+        });
+        el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b>${rows.length ? rows.length + ' у кошику' : ''}</b>
+            ${p.empty && adm && rows.length ? '<button class="uirt-btn ghost" data-empty style="margin-left:auto">🗑 Очистити кошик</button>' : ''}</div>` +
+          (items.length ? '<div style="display:flex;flex-direction:column;gap:6px">' + items.map((r, i) => `<div class="uirt-card" data-i="${i}" style="display:flex;gap:12px;align-items:center;padding:8px 12px">
+            ${r.batch ? '<span style="font-size:1.8em">📁</span>' : p.thumb ? `<img src="/api/trash/${r.id}/thumb" loading="lazy" style="width:52px;height:52px;object-fit:cover;border-radius:6px;background:var(--u-border)">` : ''}
+            <div style="flex:1;min-width:0"><div style="overflow-wrap:anywhere">${r.batch ? `<b>${esc(r.folder)}</b> · ${r.n} файлів` : esc(r.original_rel_path || r.name)}</div>
+              <div class="uirt-muted" style="font-size:.8em">${sz(r.size || r.size_bytes)} · ${dt(r.at || r.deleted_at)}${r.missing ? ' · файлу вже немає на диску' : ''}</div></div>
+            <button class="uirt-btn" data-a="restore">↩ Відновити</button>
+            ${p.remove && adm ? '<button class="uirt-btn ghost" data-a="delete">✕</button>' : ''}</div>`).join('') + '</div>'
+            : '<div class="uirt-muted" style="padding:30px;text-align:center">Кошик порожній</div>');
+        el.querySelectorAll('[data-i]').forEach(c => c.querySelectorAll('[data-a]').forEach(b => b.onclick = () => busy(b, async () => {
+          const r = items[+c.dataset.i], del = b.dataset.a === 'delete';
+          if (del && !confirm('Видалити назавжди? Відновити вже не вийде.')) return;
+          const base = r.batch ? `/api/trash/folder/${encodeURIComponent(r.batch)}` : `/api/trash/${r.id}`;
+          await RT.api(del ? base : base + '/restore', { method: del ? 'DELETE' : 'POST' });
+          c.remove();
+        })));
+        const e = el.querySelector('[data-empty]');
+        if (e) e.onclick = () => { if (confirm('Очистити кошик? Усе в ньому буде видалено назавжди.')) busy(e, async () => { await RT.api('/api/trash/empty', { method: 'POST' }); load(); }); };
+      };
+      load();
+    },
+  };
+
+  blocks.modlog = {
+    label: 'Журнал модераторів', icon: '📜', group: 'admin',
+    props: [
+      { k: 'limit', label: 'Записів за раз', type: 'number', def: 50 },
+      { k: 'active', label: 'Лише ті, що можна скасувати', type: 'bool', def: false },
+      { k: 'undo', label: 'Кнопка «Скасувати дію»', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      let offset = 0, user = '';
+      el.innerHTML = '<div class="hd" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"></div><div class="ls" style="display:flex;flex-direction:column;gap:6px"></div><div class="uirt-more"></div>';
+      const hd = el.querySelector('.hd'), ls = el.querySelector('.ls'), more = el.querySelector('.uirt-more');
+      const load = async reset => {
+        if (reset) { offset = 0; ls.innerHTML = ''; }
+        let r;
+        try { r = await RT.api(`/api/modlog?limit=${Math.max(1, +p.limit || 50)}&offset=${offset}${p.active ? '&active=1' : ''}${user ? '&user_id=' + user : ''}`); }
+        catch (e) { more.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        if (reset) hd.innerHTML = `<b>${r.total} записів</b>` + ((r.moderators || []).length ? `<select class="uirt-input" style="width:auto;margin-left:auto"><option value="">Усі модератори</option>${r.moderators.map(m => `<option value="${m.id}" ${String(m.id) === user ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : '');
+        const sel = hd.querySelector('select');
+        if (sel) sel.onchange = () => { user = sel.value; load(true); };
+        (r.items || []).forEach(e => {
+          const c = document.createElement('div');
+          c.className = 'uirt-card';
+          c.style.cssText = 'padding:9px 12px;display:flex;gap:10px;align-items:center';
+          c.innerHTML = `<div style="flex:1;min-width:0"><div><b>${esc(e.display_name || e.email || '')}</b> · ${esc(e.label || e.action || '')} ${esc(e.summary || '')}</div>
+            <div class="uirt-muted" style="font-size:.8em">${dt(e.created_at)}${e.undone_at ? ` · скасовано ${esc(e.undone_by_name || '')}` : ''}${e.undo_error ? ' · ' + esc(e.undo_error) : ''}</div></div>
+            ${p.undo && e.undoable && !e.undone_at ? '<button class="uirt-btn ghost">↩ Скасувати</button>' : ''}`;
+          const b = c.querySelector('button');
+          if (b) b.onclick = () => { if (confirm('Скасувати цю дію модератора?')) busy(b, async () => { await RT.api(`/api/modlog/${e.id}/undo`, { method: 'POST' }); b.remove(); }); };
+          ls.appendChild(c);
+        });
+        offset += (r.items || []).length;
+        if (!r.total) more.innerHTML = '<div class="uirt-muted" style="padding:30px;text-align:center">Журнал порожній</div>';
+        else more.innerHTML = offset < r.total ? `<button class="uirt-btn ghost">Ще (${r.total - offset})</button>` : '';
+        const mb = more.querySelector('button');
+        if (mb) mb.onclick = () => load(false);
+      };
+      load(true);
+    },
+  };
+
+  blocks.users = {
+    label: 'Користувачі', icon: '👥', group: 'admin',
+    props: [
+      { k: 'roles', label: 'Зміна ролі', type: 'bool', def: true },
+      { k: 'password', label: 'Скидання пароля', type: 'bool', def: true },
+      { k: 'remove', label: 'Видалення користувача', type: 'bool', def: true },
+      { k: 'lastLogin', label: 'Останній вхід', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      const load = async () => {
+        let rows;
+        try { rows = await RT.api('/api/users/list-full'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        const me = (ctx.user || {}).user_id;
+        el.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(u => `<div class="uirt-card" data-u="${u.id}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
+          <div style="flex:1;min-width:180px"><b>${esc(u.display_name || u.email)}</b> ${u.is_owner ? '<span class="uirt-chip">творець</span>' : ''}
+            <div class="uirt-muted" style="font-size:.8em">${esc(u.email)}${p.lastLogin && u.last_login_at ? ' · вхід ' + dt(u.last_login_at) : ''}</div></div>
+          ${p.roles && !u.is_owner && u.id !== me ? `<select class="uirt-input" data-role style="width:auto">${[['user', 'користувач'], ['moderator', 'модератор'], ['admin', 'адмін']].map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`
+            : `<span class="uirt-muted">${esc({ user: 'користувач', moderator: 'модератор', admin: 'адмін' }[u.role] || u.role)}</span>`}
+          ${p.password && u.id !== me ? '<button class="uirt-btn ghost" data-pw>🔑 Пароль</button>' : ''}
+          ${p.remove && !u.is_owner && u.id !== me ? '<button class="uirt-btn ghost" data-del>✕</button>' : ''}</div>`).join('') + '</div>';
+        el.querySelectorAll('[data-u]').forEach(c => {
+          const id = c.dataset.u, u = rows.find(x => String(x.id) === id);
+          const r = c.querySelector('[data-role]');
+          if (r) r.onchange = async () => {
+            try { await RT.api(`/api/users/${id}/role`, { method: 'POST', body: { role: r.value } }); } catch (e) { alert(e.message); r.value = u.role; }
+          };
+          const pw = c.querySelector('[data-pw]');
+          if (pw) pw.onclick = () => {
+            const v = prompt(`Новий пароль для ${u.email} (мінімум 8 символів):`);
+            if (v) busy(pw, async () => { await RT.api(`/api/users/${id}/password`, { method: 'POST', body: { password: v } }); alert('Пароль змінено'); });
+          };
+          const d = c.querySelector('[data-del]');
+          if (d) d.onclick = () => { if (confirm(`Видалити користувача ${u.email}?`)) busy(d, async () => { await RT.api(`/api/users/${id}`, { method: 'DELETE' }); c.remove(); }); };
+        });
+      };
+      load();
+    },
+  };
+
+  blocks.apps = {
+    label: 'Застосунки', icon: '🧩', group: 'admin',
+    props: [
+      { k: 'showUi', label: 'Показувати інтерфейси', type: 'bool', def: true },
+      { k: 'desc', label: 'Описи', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      const load = async () => {
+        let rows;
+        try { rows = await RT.api('/api/apps'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        if (!p.showUi) rows = rows.filter(a => a.type !== 'ui');
+        el.innerHTML = '<div class="uirt-muted" style="font-size:.85em;margin-bottom:8px">Увімкнення й вимкнення звичайних застосунків діє після перезапуску сервера; інтерфейсів — одразу.</div><div style="display:flex;flex-direction:column;gap:6px">' +
+          rows.map(a => `<div class="uirt-card" data-a="${esc(a.id)}" style="display:flex;gap:10px;align-items:center;padding:9px 12px">
+          <div style="flex:1;min-width:0"><b>${esc(a.name)}</b> <span class="uirt-muted" style="font-size:.8em">v${esc(a.version)}${a.type === 'ui' ? ' · 🖥 інтерфейс' : ''}${a.active_ui ? ' · активний' : ''}</span>
+            ${p.desc ? `<div class="uirt-muted" style="font-size:.82em">${esc(a.description)}</div>` : ''}${a.error ? `<div class="uirt-err">${esc(a.error)}</div>` : ''}</div>
+          ${a.type === 'ui' && a.status === 'enabled' && !a.active_ui ? '<button class="uirt-btn ghost" data-act>Зробити активним</button>' : ''}
+          <button class="uirt-btn ${a.status === 'enabled' ? 'ghost' : ''}" data-t>${a.status === 'enabled' ? 'Вимкнути' : 'Увімкнути'}</button></div>`).join('') + '</div>';
+        el.querySelectorAll('[data-a]').forEach(c => {
+          const a = rows.find(x => x.id === c.dataset.a);
+          c.querySelector('[data-t]').onclick = e => {
+            if (a.status === 'enabled' && a.active_ui && !confirm('Це активний інтерфейс. Вимкнути? Архів покаже вибір інтерфейсу.')) return;
+            busy(e.target, async () => {
+              const r = await RT.api(`/api/apps/${a.id}/${a.status === 'enabled' ? 'disable' : 'enable'}`, { method: 'POST' });
+              if (r && r.message) alert(r.message);
+              load();
+            });
+          };
+          const act = c.querySelector('[data-act]');
+          if (act) act.onclick = () => busy(act, async () => { await RT.api('/api/ui/activate', { method: 'POST', body: { id: a.id } }); location.reload(); });
+        });
+      };
+      load();
+    },
+  };
+
+  blocks.settings = {
+    label: 'Налаштування архіву', icon: '⚙', group: 'admin',
+    props: [
+      { k: 'title', label: 'Назва архіву', type: 'bool', def: true },
+      { k: 'storage', label: 'Тека сховища', type: 'bool', def: false },
+      { k: 'database', label: 'Підключення до бази', type: 'bool', def: false },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      let c;
+      try { c = await RT.api('/api/config'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      const db = c.database || {};
+      const f = (k, l, v, t = 'text') => `<div style="margin-bottom:8px"><div class="uirt-muted" style="font-size:.82em;margin-bottom:3px">${l}</div><input class="uirt-input" data-k="${k}" type="${t}" value="${esc(v ?? '')}"></div>`;
+      el.innerHTML = '<form>' +
+        (p.title ? f('title', 'Назва архіву (видно в шапці, вкладці, на телефоні)', (c.ui || {}).title) : '') +
+        (p.storage ? f('path', 'Тека сховища (усередині контейнера)', (c.local || {}).path) : '') +
+        (p.database ? `<div class="uirt-muted" style="margin:10px 0 6px">База даних — неправильні дані зупинять архів</div>
+          ${f('host', 'Хост', db.host)}${f('port', 'Порт', db.port, 'number')}${f('user', 'Користувач', db.user)}${f('dbname', 'База', db.database)}${f('password', 'Пароль (порожньо — без змін)', '', 'password')}` : '') +
+        '<button class="uirt-btn">💾 Зберегти</button> <span class="ok uirt-muted"></span></form>';
+      const fm = el.querySelector('form'), ok = el.querySelector('.ok');
+      const v = k => (fm.querySelector(`[data-k=${k}]`) || {}).value;
+      fm.onsubmit = async e => {
+        e.preventDefault();
+        ok.textContent = '';
+        try {
+          if (p.title) await RT.api('/api/config', { method: 'POST', body: { ui: { title: v('title') } } });
+          if (p.storage && v('path') !== (c.local || {}).path) {
+            if (!confirm('Змінити теку сховища? Архів шукатиме файли в новому місці.')) return;
+            await RT.api('/api/config', { method: 'POST', body: { storage_mode: 'local', local: { path: v('path') } } });
+          }
+          if (p.database && (v('host') !== db.host || +v('port') !== +db.port || v('user') !== db.user || v('dbname') !== db.database || v('password'))) {
+            if (!confirm('Змінити підключення до бази? Якщо дані хибні, архів не запуститься.')) return;
+            await RT.api('/api/config', { method: 'POST', body: { database: { host: v('host'), port: +v('port') || 3306, user: v('user'), database: v('dbname'), password: v('password') || '••••••••' } } });
+          }
+          ok.textContent = '✓ Збережено';
+        } catch (x) { ok.innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; }
+      };
+    },
+  };
+
+  blocks['access-keys'] = {
+    label: 'Ключі доступу для інших архівів', icon: '🔑', group: 'admin',
+    props: [
+      { k: 'folders', label: 'Вибір тек для кожного ключа', type: 'bool', def: true },
+      { k: 'usage', label: 'Коли й звідки користувались', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      const load = async () => {
+        let rows;
+        try { rows = await RT.api('/api/external-access/keys'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        el.innerHTML = `<form style="display:flex;gap:6px;margin-bottom:10px"><input class="uirt-input" placeholder="Для кого ключ (напр. «Друг Вася»)"><button class="uirt-btn">＋ Створити ключ</button></form>
+          <div class="nk"></div><div style="display:flex;flex-direction:column;gap:6px">` + (rows.map(k => `<div class="uirt-card" data-k="${k.id}" style="padding:9px 12px">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(k.label)}</b>
+            <span class="uirt-muted" style="font-size:.82em">створено ${dt(k.created_at)}${p.usage && k.last_used_at ? ` · востаннє ${dt(k.last_used_at)}${k.last_used_from ? ' з ' + esc(k.last_used_from) : ''}` : ''}</span>
+            <span style="margin-left:auto;display:flex;gap:6px;align-items:center">
+            <label style="display:flex;gap:4px;align-items:center;font-size:.85em"><input type="checkbox" data-on ${k.is_active ? 'checked' : ''}> діє</label>
+            ${p.folders ? '<button class="uirt-btn ghost" data-f>📁 Теки</button>' : ''}<button class="uirt-btn ghost" data-del>✕</button></span></div>
+          <div class="fl" style="display:none;margin-top:8px"></div></div>`).join('') || '<span class="uirt-muted">Ключів ще немає</span>') + '</div>';
+        const fm = el.querySelector('form');
+        fm.onsubmit = async e => {
+          e.preventDefault();
+          try {
+            const r = await RT.api('/api/external-access/keys', { method: 'POST', body: { label: fm.querySelector('input').value } });
+            await load();
+            el.querySelector('.nk').innerHTML = `<div class="uirt-card" style="margin-bottom:10px;border-color:var(--u-accent)">Новий ключ — скопіюй зараз, більше його не покажуть:
+              <input class="uirt-input" readonly value="${esc(r.key)}" style="margin-top:6px;font-family:monospace" onclick="this.select()"></div>`;
+          } catch (x) { alert(x.message); }
+        };
+        el.querySelectorAll('[data-k]').forEach(c => {
+          const id = c.dataset.k;
+          c.querySelector('[data-on]').onchange = e => RT.api(`/api/external-access/keys/${id}/toggle`, { method: 'POST', body: { enabled: e.target.checked } }).catch(x => alert(x.message));
+          c.querySelector('[data-del]').onclick = async () => { if (confirm('Видалити ключ? Архів, що ним користувався, втратить доступ.')) { await RT.api(`/api/external-access/keys/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
+          const fb = c.querySelector('[data-f]');
+          if (fb) fb.onclick = async () => {
+            const box = c.querySelector('.fl');
+            if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+            box.style.display = '';
+            const draw = async () => {
+              let fs = [];
+              try { fs = await RT.api(`/api/external-access/keys/${id}/folders`); } catch (x) { box.innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; return; }
+              box.innerHTML = `<div style="display:flex;gap:6px;margin-bottom:6px"><button class="uirt-btn ghost" data-all="show_all">Усі видно</button><button class="uirt-btn ghost" data-all="hide_all">Усі сховати</button></div>
+                <div class="uirt-chips">${fs.map(f => `<label class="uirt-chip ${f.hidden ? '' : 'on'}" style="cursor:pointer"><input type="checkbox" hidden data-fn="${esc(f.folder_name)}" ${f.hidden ? '' : 'checked'}>${esc(f.folder_name)}</label>`).join('')}</div>
+                <div class="uirt-muted" style="font-size:.8em">Підсвічені — видно за цим ключем</div>`;
+              box.querySelectorAll('[data-fn]').forEach(i => i.onchange = async () => {
+                i.parentElement.classList.toggle('on', i.checked);
+                await RT.api(`/api/external-access/keys/${id}/folders/toggle`, { method: 'POST', body: { folder_name: i.dataset.fn, hide: !i.checked } }).catch(x => alert(x.message));
+              });
+              box.querySelectorAll('[data-all]').forEach(b => b.onclick = async () => { await RT.api(`/api/external-access/keys/${id}/folders/bulk`, { method: 'POST', body: { action: b.dataset.all } }).catch(x => alert(x.message)); draw(); });
+            };
+            draw();
+          };
+        });
+      };
+      load();
+    },
+  };
+
+  blocks['connected-archives'] = {
+    label: 'Підключені архіви', icon: '🔗', group: 'admin',
+    props: [
+      { k: 'add', label: 'Форма «Підключити архів»', type: 'bool', def: true },
+      { k: 'status', label: 'Перевіряти, чи на зв’язку', type: 'bool', def: true },
+    ],
+    async render(el, p, ctx) {
+      if (only(el, ctx, ADM)) return;
+      const load = async () => {
+        let rows;
+        try { rows = await RT.api('/api/external-archives'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        el.innerHTML = (p.add ? `<form class="uirt-card" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+            <input class="uirt-input" data-f="label" placeholder="Назва" style="width:160px"><input class="uirt-input" data-f="base_url" placeholder="https://адреса-архіву" style="flex:1;min-width:200px">
+            <input class="uirt-input" data-f="access_key" placeholder="Ключ доступу від того архіву" style="flex:1;min-width:200px"><input class="uirt-input" data-f="my_identity" placeholder="Твій нік для чату (необов’язково)" style="width:200px">
+            <button class="uirt-btn">＋ Підключити</button></form>` : '') +
+          '<div style="display:flex;flex-direction:column;gap:6px">' + (rows.map(a => `<div class="uirt-card" data-a="${esc(a.id)}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
+            <div style="flex:1;min-width:0"><b>${esc(a.label)}</b> <span class="sts"></span><div class="uirt-muted" style="font-size:.82em">${esc(a.base_url)}${a.my_identity ? ' · ти: ' + esc(a.my_identity) : ''}</div></div>
+            <label style="display:flex;gap:4px;align-items:center;font-size:.85em" title="Показувати його арти разом зі своїми"><input type="checkbox" data-comb ${a.include_in_combined ? 'checked' : ''}> у спільній стрічці</label>
+            <button class="uirt-btn ghost" data-del>✕</button></div>`).join('') || '<span class="uirt-muted">Жодного архіву не підключено</span>') + '</div>';
+        const fm = el.querySelector('form');
+        if (fm) fm.onsubmit = async e => {
+          e.preventDefault();
+          const body = {};
+          fm.querySelectorAll('[data-f]').forEach(i => body[i.dataset.f] = i.value.trim());
+          try { await RT.api('/api/external-archives', { method: 'POST', body }); load(); } catch (x) { alert(x.message); }
+        };
+        el.querySelectorAll('[data-a]').forEach(c => {
+          const id = c.dataset.a;
+          c.querySelector('[data-comb]').onchange = e => RT.api(`/api/external-archives/${id}/toggle-combined`, { method: 'POST', body: { enabled: e.target.checked } }).catch(x => alert(x.message));
+          c.querySelector('[data-del]').onclick = async () => { if (confirm('Відключити цей архів?')) { await RT.api(`/api/external-archives/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
+          if (p.status && !ctx.editing) RT.api(`/api/external-archives/${id}/status`).then(s => {
+            c.querySelector('.sts').innerHTML = s && (s.active || s.ok) ? '<span style="color:#3ccf8e">● на зв’язку</span>' : `<span class="uirt-err">● ${esc((s && s.error) || 'недоступний')}</span>`;
+          }).catch(x => { c.querySelector('.sts').innerHTML = `<span class="uirt-err">● ${esc(x.message)}</span>`; });
+        });
+      };
+      load();
     },
   };
 

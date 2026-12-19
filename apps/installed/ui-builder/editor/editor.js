@@ -15,7 +15,7 @@
     hist: [], fut: [], lastPush: 0, dirty: false, me: null,
   };
 
-  const GROUPS = [['layout', 'Розкладка'], ['data', 'Дані архіву'], ['elem', 'Елементи']];
+  const GROUPS = [['layout', 'Розкладка'], ['data', 'Дані архіву'], ['elem', 'Елементи'], ['admin', 'Адміністрування']];
   const FONTS = [['system-ui, -apple-system, "Segoe UI", sans-serif', 'Системний'], ['Georgia, "Times New Roman", serif', 'З засічками'],
     ['ui-monospace, Consolas, monospace', 'Моноширинний'], ['"Trebuchet MS", "Segoe UI", sans-serif', 'Trebuchet'],
     ['"Comic Sans MS", "Comic Neue", cursive', 'Comic']];

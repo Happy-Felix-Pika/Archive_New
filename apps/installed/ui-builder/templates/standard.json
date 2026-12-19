@@ -51,12 +51,26 @@
       "cls": "std-menu"
      },
      {
-      "id": "s3",
-      "type": "standard",
+      "id": "ad1",
+      "type": "stats",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "ad2",
+      "type": "heading",
       "cols": 10,
       "props": {
-       "page": "overview",
-       "height": 0
+       "text": "Фонові задачі",
+       "size": "3"
+      }
+     },
+     {
+      "id": "ad3",
+      "type": "jobs",
+      "cols": 10,
+      "props": {
+       "limit": 8
       }
      }
     ]
@@ -93,12 +107,11 @@
       "cls": "std-menu"
      },
      {
-      "id": "s6",
-      "type": "standard",
+      "id": "ad4",
+      "type": "recent",
       "cols": 10,
       "props": {
-       "page": "recent",
-       "height": 0
+       "limit": 100
       }
      }
     ]
@@ -247,12 +260,11 @@
       "cls": "std-menu"
      },
      {
-      "id": "s18",
-      "type": "standard",
+      "id": "ad5",
+      "type": "artists-manage",
       "cols": 10,
       "props": {
-       "page": "artists",
-       "height": 0
+       "target": "gallery"
       }
      }
     ]
@@ -385,13 +397,25 @@
       "cls": "std-menu"
      },
      {
-      "id": "s24",
-      "type": "standard",
+      "id": "ad6",
+      "type": "runner",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "ad7",
+      "type": "heading",
       "cols": 10,
       "props": {
-       "page": "runner",
-       "height": 0
+       "text": "Фонові задачі",
+       "size": "3"
       }
+     },
+     {
+      "id": "ad8",
+      "type": "jobs",
+      "cols": 10,
+      "props": {}
      }
     ]
    },
@@ -503,13 +527,84 @@
       "cls": "std-menu"
      },
      {
-      "id": "s33",
-      "type": "standard",
+      "id": "cf1",
+      "type": "heading",
       "cols": 10,
       "props": {
-       "page": "config",
-       "height": 0
+       "text": "Архів",
+       "size": "3"
       }
+     },
+     {
+      "id": "cx1",
+      "type": "settings",
+      "cols": 10,
+      "props": {
+       "title": true,
+       "storage": true,
+       "database": true
+      },
+      "card": true
+     },
+     {
+      "id": "cf2",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "Скачування",
+       "size": "3"
+      }
+     },
+     {
+      "id": "cx2",
+      "type": "download-settings",
+      "cols": 10,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "cx3",
+      "type": "e621-archiver",
+      "cols": 5,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "cx4",
+      "type": "inkbunny-archiver",
+      "cols": 5,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "cf3",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "Онлайн і джерела",
+       "size": "3"
+      }
+     },
+     {
+      "id": "cx5",
+      "type": "online-credentials",
+      "cols": 10,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "cx6",
+      "type": "telegram-account",
+      "cols": 10,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "cx7",
+      "type": "sourcefind-panel",
+      "cols": 10,
+      "props": {},
+      "card": true
      }
     ]
    },
@@ -545,13 +640,40 @@
       "cls": "std-menu"
      },
      {
-      "id": "s36",
-      "type": "standard",
+      "id": "ad10",
+      "type": "users",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "fx1",
+      "type": "heading",
       "cols": 10,
       "props": {
-       "page": "access-codes",
-       "height": 0
+       "text": "🔑 Ключі для інших архівів",
+       "size": "3"
       }
+     },
+     {
+      "id": "fx2",
+      "type": "access-keys",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "fx3",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🔗 Підключені архіви",
+       "size": "3"
+      }
+     },
+     {
+      "id": "fx4",
+      "type": "connected-archives",
+      "cols": 10,
+      "props": {}
      }
     ]
    },
@@ -587,13 +709,10 @@
       "cls": "std-menu"
      },
      {
-      "id": "s39",
-      "type": "standard",
+      "id": "ad11",
+      "type": "apps",
       "cols": 10,
-      "props": {
-       "page": "apps",
-       "height": 0
-      }
+      "props": {}
      }
     ]
    },
@@ -629,13 +748,10 @@
       "cls": "std-menu"
      },
      {
-      "id": "s42",
-      "type": "standard",
+      "id": "ad12",
+      "type": "modlog",
       "cols": 10,
-      "props": {
-       "page": "modlog",
-       "height": 0
-      }
+      "props": {}
      }
     ]
    },
@@ -672,13 +788,10 @@
       "cls": "std-menu"
      },
      {
-      "id": "s45",
-      "type": "standard",
+      "id": "ad13",
+      "type": "trash",
       "cols": 10,
-      "props": {
-       "page": "trash",
-       "height": 0
-      }
+      "props": {}
      }
     ]
    }

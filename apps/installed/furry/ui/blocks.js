@@ -106,4 +106,201 @@
     },
   };
 
+
+  blocks.runner = {
+    label: 'Запуск архіватора', icon: '▶', group: 'admin',
+    props: [
+      { k: 'artistField', label: 'Поле «лише цей автор»', type: 'bool', def: true },
+      { k: 'btnRun', label: '▶ Запустити (скачати нове)', type: 'bool', def: true },
+      { k: 'btnDry', label: 'Пробний запуск', type: 'bool', def: true },
+      { k: 'btnDup', label: 'Пошук дублікатів', type: 'bool', def: true },
+      { k: 'btnPools', label: 'Перевірити пули', type: 'bool', def: true },
+      { k: 'btnSync', label: 'Синхронізація (адмін)', type: 'bool', def: true },
+      { k: 'btnTags', label: 'Міграція тегів (адмін)', type: 'bool', def: false },
+      { k: 'btnSizes', label: 'Дописати розміри файлів (адмін)', type: 'bool', def: false },
+      { k: 'btnCleanup', label: 'Очищення (адмін)', type: 'bool', def: false },
+      { k: 'log', label: 'Журнал виконання', type: 'bool', def: true },
+      { k: 'logHeight', label: 'Висота журналу, px', type: 'number', def: 360 },
+    ],
+    render(el, p, ctx) {
+      if (!['moderator', 'admin'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
+      const adm = ctx.role === 'admin';
+      const B = [['btnRun', 'run', '▶ Запустити', {}], ['btnDry', 'dry', 'Пробний запуск', { dry_run: true }],
+        ['btnDup', 'dup', '🔍 Пошук дублікатів', { find_duplicates: true }], ['btnPools', 'pools', '📚 Перевірити пули', { recheck_pools: true }],
+        ['btnSync', 'sync', '⟳ Синхронізація', { sync_all: true }, 1], ['btnTags', 'tags', 'Міграція тегів', { migrate_tags: true }, 1],
+        ['btnSizes', 'sizes', 'Дописати розміри', { backfill_sizes: true }, 1], ['btnCleanup', 'clean', '🧹 Очищення', { cleanup: true }, 1]]
+        .filter(b => p[b[0]] && (adm || !b[4]));
+      el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          ${p.artistField ? `<input class="uirt-input" data-artist placeholder="${adm ? 'Лише цей автор (порожньо — усі)' : 'Автор (обов’язково)'}" style="width:240px">` : ''}
+          ${B.map(b => `<button class="uirt-btn ${b[1] === 'run' ? '' : 'ghost'}" data-b="${b[1]}">${b[2]}</button>`).join('')}
+          <button class="uirt-btn ghost" data-stop>■ Зупинити</button><span class="st uirt-muted"></span></div>
+        ${p.log ? `<pre class="lg" style="margin:0;height:${+p.logHeight || 360}px;overflow:auto;background:#0008;color:#cfd3dc;border-radius:var(--u-radius);padding:10px;font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap"></pre>` : ''}`;
+      const st = el.querySelector('.st'), lg = el.querySelector('.lg');
+      const status = async () => {
+        try { const s = await RT.api('/api/status'); st.textContent = s.running ? '⏳ працює' : '● зупинено'; } catch (e) { st.textContent = ''; }
+      };
+      el.querySelectorAll('[data-b]').forEach(btn => btn.onclick = async () => {
+        const b = B.find(x => x[1] === btn.dataset.b), artist = ((el.querySelector('[data-artist]') || {}).value || '').trim();
+        if (b[1] === 'clean' && !confirm('Очищення видаляє з бази записи без файлів. Продовжити?')) return;
+        try { await RT.api('/api/run', { method: 'POST', body: { ...b[3], ...(artist ? { artist } : {}) } }); st.textContent = '⏳ запущено'; }
+        catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
+      });
+      el.querySelector('[data-stop]').onclick = async () => {
+        try { await RT.api('/api/stop', { method: 'POST' }); } catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
+        status();
+      };
+      let es = null;
+      if (lg && !ctx.editing && window.EventSource) {
+        es = new EventSource('/api/logs/stream');
+        es.onmessage = e => {
+          let line = e.data;
+          try { line = JSON.parse(e.data); } catch (x) { /* текст */ }
+          const t = typeof line === 'string' ? line : (line.text || line.msg || line.line || JSON.stringify(line));
+          const stick = lg.scrollHeight - lg.scrollTop - lg.clientHeight < 40;
+          lg.textContent += t + '\n';
+          if (lg.textContent.length > 200000) lg.textContent = lg.textContent.slice(-150000);
+          if (stick) lg.scrollTop = lg.scrollHeight;
+        };
+      } else if (lg) lg.textContent = 'Журнал з’явиться в готовому інтерфейсі';
+      status();
+      const t = !ctx.editing ? setInterval(status, 4000) : null;
+      return () => { clearInterval(t); if (es) es.close(); };
+    },
+  };
+
+  blocks['artists-manage'] = {
+    label: 'Автори — керування', icon: '🗂', group: 'admin',
+    props: [
+      { k: 'add', label: 'Додати автора (завантажити)', type: 'bool', def: true },
+      { k: 'stats', label: 'Кількість файлів, дати', type: 'bool', def: true },
+      { k: 'fav', label: '★ улюблений автор', type: 'bool', def: true },
+      { k: 'auto', label: 'Перемикач «оновлювати автоматично»', type: 'bool', def: true },
+      { k: 'actions', label: 'Дії: оновити, дублікати, пули', type: 'bool', def: true },
+      { k: 'aliases', label: 'Інші назви автора', type: 'bool', def: true },
+      { k: 'forget', label: 'Прибрати автора з бази (адмін)', type: 'bool', def: false },
+      { k: 'pageSize', label: 'Авторів за раз', type: 'number', def: 50 },
+      { k: 'target', label: 'Клік по імені — фільтр і перехід на сторінку (id)', type: 'text' },
+    ],
+    async render(el, p, ctx) {
+      if (!['moderator', 'admin'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
+      const adm = ctx.role === 'admin';
+      const dt = v => v ? new Date(v).toLocaleDateString() : '—';
+      el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <input class="uirt-input" data-q placeholder="Пошук автора…" style="flex:1;min-width:180px">
+          ${p.add ? '<input class="uirt-input" data-new placeholder="Новий автор (нік на джерелі)" style="width:240px"><button class="uirt-btn" data-addbtn>⬇ Додати</button>' : ''}</div>
+        <div class="st uirt-muted" style="font-size:.9em;margin-bottom:6px"></div><div class="ls" style="display:flex;flex-direction:column;gap:6px"></div><div class="uirt-more"></div>`;
+      const ls = el.querySelector('.ls'), st = el.querySelector('.st'), more = el.querySelector('.uirt-more'), q = el.querySelector('[data-q]');
+      let all = [], shown = 0;
+      const run = async (body, what) => {
+        try { await RT.api('/api/run', { method: 'POST', body }); st.textContent = `⏳ ${what} — прогрес у «Запуску»`; }
+        catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
+      };
+      const row = a => {
+        const c = document.createElement('div');
+        c.className = 'uirt-card';
+        c.style.cssText = 'padding:9px 12px';
+        c.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          ${p.fav ? `<b data-fav style="cursor:pointer;font-size:1.15em" title="Улюблений">${a.is_fav ? '★' : '☆'}</b>` : ''}
+          <b data-name style="cursor:pointer">${esc(a.artist_name)}</b>
+          ${p.stats ? `<span class="uirt-muted" style="font-size:.85em">${a.total_files || 0} файлів · оновлено ${dt(a.last_download)}${a.last_dup_check ? ' · 🔍 ' + dt(a.last_dup_check) : ''}${a.pending_count ? ` · ⏳ ${a.pending_count}` : ''}</span>` : ''}
+          <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          ${p.auto ? `<label style="display:flex;gap:4px;align-items:center;font-size:.85em"><input type="checkbox" data-auto ${a.auto_update ? 'checked' : ''}> авто</label>` : ''}
+          ${p.actions ? '<button class="uirt-btn ghost" data-run title="Докачати нове">⬇</button><button class="uirt-btn ghost" data-dup title="Пошук дублікатів">🔍</button><button class="uirt-btn ghost" data-pools title="Перевірити пули">📚</button>' : ''}
+          ${p.aliases ? '<button class="uirt-btn ghost" data-al title="Інші назви">🏷</button>' : ''}
+          ${p.forget && adm ? '<button class="uirt-btn ghost" data-forget title="Прибрати з бази (файли лишаються)">✕</button>' : ''}</span></div>
+          <div class="al" style="display:none;margin-top:8px"></div>`;
+        const $ = s => c.querySelector(s);
+        if ($('[data-fav]')) $('[data-fav]').onclick = async () => {
+          try { const r = await RT.api(`/api/artists/${a.id}/favorite`, { method: 'POST' }); a.is_fav = r.fav ?? r.is_fav ?? !a.is_fav; $('[data-fav]').textContent = a.is_fav ? '★' : '☆'; } catch (e) { st.textContent = e.message; }
+        };
+        $('[data-name]').onclick = () => { ctx.setFilter({ artist_id: a.id, artist: a.artist_name }); if (p.target) ctx.go(p.target); };
+        if ($('[data-auto]')) $('[data-auto]').onchange = async e => {
+          try { await RT.api(`/api/artists/${a.id}/auto-update`, { method: 'POST', body: { enabled: e.target.checked } }); } catch (x) { e.target.checked = !e.target.checked; st.textContent = x.message; }
+        };
+        if ($('[data-run]')) {
+          $('[data-run]').onclick = () => run({ artist: a.artist_name }, `Оновлення «${a.artist_name}»`);
+          $('[data-dup]').onclick = () => run({ artist: a.artist_name, find_duplicates: true }, `Пошук дублікатів у «${a.artist_name}»`);
+          $('[data-pools]').onclick = () => run({ artist: a.artist_name, recheck_pools: true }, `Перевірка пулів «${a.artist_name}»`);
+        }
+        if ($('[data-forget]')) $('[data-forget]').onclick = async () => {
+          if (!confirm(`Прибрати «${a.artist_name}» з бази? Файли на диску лишаться.`)) return;
+          try { await RT.api(`/api/artists/${a.id}/forget`, { method: 'DELETE' }); c.remove(); } catch (e) { st.textContent = e.message; }
+        };
+        if ($('[data-al]')) $('[data-al]').onclick = async () => {
+          const box = $('.al');
+          if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+          box.style.display = '';
+          const draw = async () => {
+            let r = [];
+            try { r = await RT.api(`/api/artists/${a.id}/aliases`); r = Array.isArray(r) ? r : (r.items || r.aliases || []); } catch (e) { box.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+            box.innerHTML = `<div class="uirt-chips">${r.map(x => `<span class="uirt-chip">${esc(x.alias_name || x.name || x.alias)} <b data-x="${x.id}" style="cursor:pointer">×</b></span>`).join('') || '<span class="uirt-muted">Інших назв немає</span>'}</div>
+              <form style="display:flex;gap:6px"><input class="uirt-input" placeholder="Ще одна назва (нік на іншому сайті)"><button class="uirt-btn">＋</button></form>`;
+            box.querySelectorAll('[data-x]').forEach(x => x.onclick = async () => { await RT.api(`/api/artists/${a.id}/aliases/${x.dataset.x}`, { method: 'DELETE' }).catch(e => alert(e.message)); draw(); });
+            box.querySelector('form').onsubmit = async e => {
+              e.preventDefault();
+              const v = box.querySelector('input').value.trim();
+              if (v) { await RT.api(`/api/artists/${a.id}/aliases`, { method: 'POST', body: { name: v } }).catch(x => alert(x.message)); draw(); }
+            };
+          };
+          draw();
+        };
+        return c;
+      };
+      const draw = () => {
+        const s = (q.value || '').toLowerCase();
+        const items = all.filter(a => !s || String(a.artist_name).toLowerCase().includes(s) || (a.aliases || []).some(x => String(x.alias_name || x.name || x).toLowerCase().includes(s)));
+        ls.innerHTML = ''; shown = 0;
+        const next = () => {
+          items.slice(shown, shown + Math.max(1, +p.pageSize || 50)).forEach(a => ls.appendChild(row(a)));
+          shown = Math.min(items.length, shown + Math.max(1, +p.pageSize || 50));
+          more.innerHTML = shown < items.length ? `<button class="uirt-btn ghost">Ще (${items.length - shown})</button>` : '';
+          const b = more.querySelector('button');
+          if (b) b.onclick = next;
+        };
+        st.textContent = `${items.length} авторів`;
+        next();
+      };
+      const load = async () => {
+        try { all = (await RT.api('/api/artists')).slice().sort((x, y) => String(x.artist_name).localeCompare(String(y.artist_name))); }
+        catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        draw();
+      };
+      q.oninput = draw;
+      const ab = el.querySelector('[data-addbtn]');
+      if (ab) ab.onclick = async () => {
+        const name = el.querySelector('[data-new]').value.trim();
+        if (!name) return;
+        const c = await RT.api('/api/artists/check-name?name=' + encodeURIComponent(name)).catch(() => ({}));
+        if (c.exists && !confirm(`«${name}» — це «${c.artist_name}» в архіві. Докачати нове?`)) return;
+        run({ artist: c.exists ? c.artist_name : name }, `Завантаження «${c.exists ? c.artist_name : name}»`);
+      };
+      load();
+    },
+  };
+
+  blocks['download-settings'] = {
+    label: 'Налаштування скачування', icon: '⚙', group: 'admin',
+    props: [{ k: 'schedule', label: 'Година автооновлення', type: 'bool', def: true }],
+    async render(el, p, ctx) {
+      if (ctx.role !== 'admin') { el.innerHTML = '<span class="uirt-muted">Лише для адміна</span>'; return; }
+      let c;
+      try { c = await RT.api('/api/config'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      const d = c.download || {}, sc = c.scheduler || {};
+      const f = (k, l, v, t = 'text') => `<div style="margin-bottom:8px"><div class="uirt-muted" style="font-size:.82em;margin-bottom:3px">${l}</div><input class="uirt-input" data-k="${k}" type="${t}" value="${esc(v ?? '')}"></div>`;
+      el.innerHTML = `<form>${f('tmp', 'Тимчасова тека', d.local_temp_dir)}${f('phash', 'Поріг схожості pHash (0–20; більше — суворіше вважати дублікатом)', d.phash_threshold ?? 8, 'number')}
+        ${f('cross', 'Поріг для копії з іншого джерела (0–20)', d.cross_source_threshold ?? 4, 'number')}
+        <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" data-k="dup" ${d.check_duplicates === false ? '' : 'checked'}> Перевіряти нове на дублікати</label>
+        ${p.schedule ? f('hour', 'Година автооновлення авторів (0–23)', sc.auto_update_hour ?? 4, 'number') : ''}
+        <button class="uirt-btn">💾 Зберегти</button> <span class="ok uirt-muted"></span></form>`;
+      const fm = el.querySelector('form'), v = k => fm.querySelector(`[data-k=${k}]`);
+      fm.onsubmit = async e => {
+        e.preventDefault();
+        const body = { download: { local_temp_dir: v('tmp').value.trim(), phash_threshold: parseInt(v('phash').value) || 0,
+          cross_source_threshold: parseInt(v('cross').value) || 0, check_duplicates: v('dup').checked } };
+        if (p.schedule) body.scheduler = { auto_update_hour: parseInt(v('hour').value) || 0 };
+        try { await RT.api('/api/config', { method: 'POST', body }); fm.querySelector('.ok').textContent = '✓ Збережено'; }
+        catch (x) { fm.querySelector('.ok').innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; }
+      };
+    },
+  };
 })();
