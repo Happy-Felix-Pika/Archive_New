@@ -24,6 +24,7 @@ core = None
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = os.path.join(HERE, "runtime", "runtime.js")
+STD_CUSTOM = os.path.join(HERE, "runtime", "std-custom.js")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,40}$")
 
 
@@ -77,6 +78,34 @@ fetch('/apps/{app_id}/ui/layout.json?t=' + Date.now(), {{cache: 'no-store'}})
 """
 
 
+def _std_index(app_id, layout) -> str | None:
+    """Налаштований стандартний: сторінка стандартного інтерфейсу як є + шар
+    налаштувань. Береться з образу на кожному старті — оновлення стандартного
+    приходять самі."""
+    try:
+        base = os.path.join(_mgr().app_dir("ui-standard"), "ui", "index.html")
+        with open(base, encoding="utf-8") as f:
+            html = f.read()
+    except OSError:
+        return None
+    v = _runtime_ver()
+    data = json.dumps(layout, ensure_ascii=False).replace("</", "<\\/")
+    inject = (f'<script>window.__STD_LAYOUT__ = {data};</script>\n'
+              f'<script src="/apps/{app_id}/ui/runtime.js?v={v}"></script>\n'
+              f'<script src="/apps/{app_id}/ui/std-custom.js?v={v}"></script>\n')
+    if layout.get("js"):
+        inject += "<script>try{" + str(layout["js"]).replace("</", "<\\/") + "}catch(e){console.error(e)}</script>\n"
+    i = html.rfind("</body>")
+    return html[:i] + inject + html[i:] if i >= 0 else html + inject
+
+
+def _write_index(app_id, manifest, layout):
+    ui = os.path.join(_udir(), app_id, "ui")
+    html = _std_index(app_id, layout) if layout.get("base") == "standard" else None
+    with open(os.path.join(ui, "index.html"), "w", encoding="utf-8") as f:
+        f.write(html or _index_html(app_id, manifest.get("name")))
+
+
 def _write_files(app_id, manifest, layout):
     base = os.path.join(_udir(), app_id)
     os.makedirs(os.path.join(base, "ui"), exist_ok=True)
@@ -85,8 +114,8 @@ def _write_files(app_id, manifest, layout):
         json.dump(layout, f, ensure_ascii=False, indent=1)
     os.replace(tmp, os.path.join(base, "ui", "layout.json"))
     shutil.copyfile(RUNTIME, os.path.join(base, "ui", "runtime.js"))
-    with open(os.path.join(base, "ui", "index.html"), "w", encoding="utf-8") as f:
-        f.write(_index_html(app_id, manifest.get("name")))
+    shutil.copyfile(STD_CUSTOM, os.path.join(base, "ui", "std-custom.js"))
+    _write_index(app_id, manifest, layout)
     with open(os.path.join(base, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
 
@@ -198,7 +227,8 @@ def api_save():
     body = request.get_json(silent=True) or {}
     layout = body.get("layout")
     name = str(body.get("name") or "").strip()[:80]
-    if not isinstance(layout, dict) or not isinstance(layout.get("pages"), list) or not layout["pages"]:
+    if not isinstance(layout, dict) or not isinstance(layout.get("pages"), list) or \
+            (not layout["pages"] and layout.get("base") != "standard"):
         return jsonify({"error": "Порожня розкладка: потрібна хоча б одна сторінка"}), 400
     if not name:
         return jsonify({"error": "Дай інтерфейсу назву"}), 400
@@ -270,8 +300,10 @@ def _refresh_runtimes():
         ui = os.path.join(_udir(), aid, "ui")
         try:
             shutil.copyfile(RUNTIME, os.path.join(ui, "runtime.js"))
-            with open(os.path.join(ui, "index.html"), "w", encoding="utf-8") as f:
-                f.write(_index_html(aid, man.get("name")))
+            shutil.copyfile(STD_CUSTOM, os.path.join(ui, "std-custom.js"))
+            with open(os.path.join(ui, "layout.json"), encoding="utf-8") as f:
+                layout = json.load(f)
+            _write_index(aid, man, layout)
         except Exception as e:
             print(f"  ⚠ ui-builder: не вдалося оновити рушій у '{aid}': {e}")
 
