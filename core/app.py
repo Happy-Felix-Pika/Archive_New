@@ -50,6 +50,7 @@ _PUBLIC_PATHS = {
     "/api/auth/forgot",
     "/api/auth/reset",
     "/api/auth/reset/check",
+    "/api/ui/state",
 }
 
 # Порядок не має значення — кожен blueprint самодостатній.
@@ -112,15 +113,24 @@ def create_app() -> Flask:
 
     @app.route("/")
     def index():
-        path = os.path.join(BASE_DIR, "dashboard.html")
-        if not os.path.isfile(path):
-            return (f"dashboard.html не знайдено.\n"
-                    f"Шукав тут: {path}\n"
-                    f"Поклади dashboard.html поруч з main.py.\n\n"
-                    f"Вміст теки проєкту:\n  " +
-                    "\n  ".join(sorted(os.listdir(BASE_DIR))), 500,
-                    {"Content-Type": "text/plain; charset=utf-8"})
-        return send_from_directory(BASE_DIR, "dashboard.html")
+        """
+        Інтерфейс — це застосунок (type: "ui"), а не частина ядра. Показуємо
+        активний; якщо жодного немає (вимкнули чи видалили) — сторінку ядра
+        «інтерфейсу немає», звідки адмін вмикає стандартний або інший.
+        """
+        from core.app_manager import manager
+        aid = manager.active_ui()
+        path = manager.ui_entry_path(aid) if aid else None
+        if path and os.path.isfile(path):
+            resp = send_from_directory(os.path.dirname(path), os.path.basename(path))
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
+        return send_from_directory(os.path.join(BASE_DIR, "static"), "no-ui.html")
+
+    @app.route("/ui-select")
+    def ui_select():
+        """Аварійний вихід: вибір інтерфейсу без самого інтерфейсу (напр. якщо свій зламався)."""
+        return send_from_directory(os.path.join(BASE_DIR, "static"), "no-ui.html")
 
     # ── Встановлення як застосунок (PWA) ─────────────────────────────
     @app.route("/manifest.webmanifest")

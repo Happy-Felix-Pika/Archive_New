@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ядро
-COPY main.py dashboard.html furry_archiver.py migrate_production.py ./
+COPY main.py furry_archiver.py migrate_production.py ./
 COPY core/        ./core/
 COPY blueprints/  ./blueprints/
 COPY static/      ./static/

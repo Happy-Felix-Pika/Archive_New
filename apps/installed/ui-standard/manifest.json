@@ -1,0 +1,13 @@
+{
+  "id": "ui-standard",
+  "name": "Стандартний інтерфейс",
+  "version": "1.0.0",
+  "description": "Звичний інтерфейс архіву: Каталог, Арти, Автори, На перевірку, Чат і решта. Його можна вимкнути й поставити свій — ядро від цього не зміниться.",
+  "author": "Felix",
+  "type": "ui",
+  "ui": {"entry": "ui/index.html"},
+  "core_api_version": 1,
+  "min_core_version": "1.0.0",
+  "dependencies": {},
+  "permissions": []
+}

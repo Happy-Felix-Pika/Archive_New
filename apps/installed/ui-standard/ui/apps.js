@@ -187,9 +187,11 @@ async function loadAppsPage() {
           <div style="font-weight:600">${escapeHtml(a.name)}</div>
           <div class="muted" style="font-family:var(--mono);font-size:11px">v${escapeHtml(a.version || '')}</div>
           <div style="color:${color};font-size:12px">● ${label}</div>
-          <div style="margin-left:auto">
+          ${a.type === 'ui' ? `<div style="font-size:11px;padding:1px 8px;border-radius:10px;background:var(--surface2);color:var(--muted)">🖥 інтерфейс${a.active_ui ? ' · <b style="color:var(--green,#5ccf86)">активний</b>' : ''}</div>` : ''}
+          <div style="margin-left:auto;display:flex;gap:6px">
+            ${a.type === 'ui' && !a.active_ui ? `<button class="btn btn-sm" onclick="appsActivateUi('${a.id}')">Зробити активним</button>` : ''}
             <button class="btn btn-sm ${on ? 'btn-ghost' : ''}"
-                    onclick="appsToggle('${a.id}', ${on ? 'false' : 'true'})">
+                    onclick="${a.type === 'ui' && a.active_ui && on ? `appsDisableActiveUi('${a.id}')` : `appsToggle('${a.id}', ${on ? 'false' : 'true'})`}">
               ${on ? 'Вимкнути' : 'Увімкнути'}
             </button>
           </div>
@@ -201,6 +203,24 @@ async function loadAppsPage() {
         ${a.error ? `<div style="color:var(--red);font-size:11px;margin-top:6px;font-family:var(--mono)">${escapeHtml(a.error)}</div>` : ''}
       </div>`;
   }).join('');
+}
+
+// Інтерфейси: активний — той, що бачать усі. Вимкнути активний можна,
+// тоді покажеться наступний увімкнений або сторінка ядра «інтерфейсу немає»
+// (там адмін увімкне стандартний назад; також завжди доступна /ui-select).
+async function appsActivateUi(appId) {
+  const r = await fetch(`${API}/api/ui/activate`, { method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ id: appId }) }).then(x => x.json()).catch(() => ({}));
+  if (r.error) { alert(r.error); return; }
+  location.reload();
+}
+
+async function appsDisableActiveUi(appId) {
+  if (!confirm('Вимкнути інтерфейс, яким ти зараз користуєшся?\n\n' +
+               'Якщо інших інтерфейсів немає, відкриється сторінка «Інтерфейс не встановлено» — ' +
+               'там його можна увімкнути назад. Обрати інтерфейс можна будь-коли за адресою /ui-select.')) return;
+  await fetch(`${API}/api/apps/${appId}/disable`, { method: 'POST', credentials: 'include' });
+  location.href = '/';
 }
 
 async function appsToggle(appId, enable) {
