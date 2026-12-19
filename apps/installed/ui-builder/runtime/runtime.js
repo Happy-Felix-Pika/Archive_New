@@ -152,6 +152,7 @@
     catch (e) { return 'Archive'; }
   });
 
+  const AsyncFn = Object.getPrototypeOf(async function () { /* */ }).constructor;
   RT.canSee = (item, role) => !(item.roles && item.roles.length) || item.roles.includes(role);
 
   // ── переглядач ─────────────────────────────────────────────────────
@@ -453,7 +454,7 @@
         return '✓ ' + (r && (r.message || r.note) ? (r.message || r.note) : 'Готово');
       } },
     'js.run': { label: 'Свій JavaScript', icon: '</>', group: 'Для досвідчених', params: [{ k: 'code', label: 'Код (змінні: ctx, UIRT)', type: 'code' }],
-      run: (a, ctx) => new Function('ctx', 'UIRT', a.code || '')(ctx, RT) },
+      run: (a, ctx) => new AsyncFn('ctx', 'UIRT', a.code || '')(ctx, RT) },
   });
 
   RT.actionGroups = () => {
@@ -1639,8 +1640,10 @@
     render(el, p, ctx) {
       el.innerHTML = p.html || '';
       if (p.js && !ctx.editing) {
-        try { new Function('el', 'ctx', 'UIRT', p.js)(el, ctx, RT); }
-        catch (e) { el.insertAdjacentHTML('beforeend', `<div class="uirt-err">JS: ${esc(e.message)}</div>`); }
+        // асинхронна функція: у коді можна писати await (напр. await UIRT.api('/api/...'))
+        const err = e => el.insertAdjacentHTML('beforeend', `<div class="uirt-err">JS: ${esc(e.message)}</div>`);
+        try { new AsyncFn('el', 'ctx', 'UIRT', p.js)(el, ctx, RT).catch(err); }
+        catch (e) { err(e); }
       } else if (p.js) {
         el.insertAdjacentHTML('beforeend', '<div class="uirt-muted" style="font-size:.8em">JS виконується в попередньому перегляді й готовому інтерфейсі</div>');
       }
