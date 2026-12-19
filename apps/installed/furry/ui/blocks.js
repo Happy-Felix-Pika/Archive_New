@@ -137,12 +137,20 @@
         ${p.log ? `<pre class="lg" style="margin:0;height:${+p.logHeight || 360}px;overflow:auto;background:#0008;color:#cfd3dc;border-radius:var(--u-radius);padding:10px;font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap"></pre>` : ''}`;
       const st = el.querySelector('.st'), lg = el.querySelector('.lg');
       const status = async () => {
-        try { const s = await RT.api('/api/status'); st.textContent = s.running ? '⏳ працює' : '● зупинено'; } catch (e) { st.textContent = ''; }
+        try {
+          const s = await RT.api('/api/status');
+          const q = s.queue || [];
+          st.textContent = (s.running ? '⏳ працює' : '● зупинено') + (q.length ? ` · у черзі ${q.length}: ` + q.map(x => x.what).join(', ') : '');
+        } catch (e) { st.textContent = ''; }
       };
       el.querySelectorAll('[data-b]').forEach(btn => btn.onclick = async () => {
         const b = B.find(x => x[1] === btn.dataset.b), artist = ((el.querySelector('[data-artist]') || {}).value || '').trim();
         if (b[1] === 'clean' && !confirm('Очищення видаляє з бази записи без файлів. Продовжити?')) return;
-        try { await RT.api('/api/run', { method: 'POST', body: { ...b[3], ...(artist ? { artist } : {}) } }); st.textContent = '⏳ запущено'; }
+        try {
+          const r = await RT.api('/api/run', { method: 'POST', body: { ...b[3], ...(artist ? { artist } : {}) } });
+          st.textContent = r.queued ? `🕒 у черзі, перед ним ще ${r.queued}` : '⏳ запущено';
+          setTimeout(status, 1500);
+        }
         catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
       });
       el.querySelector('[data-stop]').onclick = async () => {
@@ -192,7 +200,7 @@
       const ls = el.querySelector('.ls'), st = el.querySelector('.st'), more = el.querySelector('.uirt-more'), q = el.querySelector('[data-q]');
       let all = [], shown = 0;
       const run = async (body, what) => {
-        try { await RT.api('/api/run', { method: 'POST', body }); st.textContent = `⏳ ${what} — прогрес у «Запуску»`; }
+        try { const r = await RT.api('/api/run', { method: 'POST', body }); st.textContent = r.queued ? `🕒 ${what} — у черзі (перед ним ще ${r.queued})` : `⏳ ${what} — прогрес у «Запуску»`; }
         catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
       };
       const row = a => {

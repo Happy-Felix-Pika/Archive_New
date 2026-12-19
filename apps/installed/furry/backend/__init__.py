@@ -429,6 +429,11 @@ def _undo_archiver_run(p):
     from core.files_api import TrashError, trash_file
     from core.modlog import UndoError
     if not p.get("finished_at"):
+        if p.get("job_id"):
+            from core.jobs import get_job
+            j = get_job(int(p["job_id"])) or {}
+            if j.get("status") == "pending":
+                raise UndoError("Цей запуск ще чекає в черзі — скасуй його у фонових задачах")
         if runner._active_process and runner._active_process.poll() is None:
             raise UndoError("Архіватор ще працює — зупини його або дочекайся кінця")
         raise UndoError("Невідомо, коли запуск закінчився (сервер перезапускали?) — прибери файли вручну")
