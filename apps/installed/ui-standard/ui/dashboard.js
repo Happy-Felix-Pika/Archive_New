@@ -6879,6 +6879,23 @@ async function showAppShell() {
   chatUpdateUnreadBadge();
   galLoadArtists();
   galLoadAllTags();
+  embedOpenRequested();
+}
+
+// Вбудовування в інший інтерфейс (блок «Сторінка стандартного» конструктора):
+// /ui/ui-standard?embed=<сторінка> — лише ця сторінка, без бічного меню й шапки.
+function embedOpenRequested() {
+  const page = new URLSearchParams(location.search).get('embed');
+  if (!page) return;
+  document.body.classList.add('ui-embed');
+  let tries = 0;
+  const go = () => {
+    if (document.getElementById('page-' + page)) {
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === page));
+      showPage(page);
+    } else if (++tries < 40) setTimeout(go, 150);  // сторінки застосунків додаються трохи пізніше
+  };
+  go();
 }
 
 // ── Setup wizard ──────────────────────────────────────────────────────────

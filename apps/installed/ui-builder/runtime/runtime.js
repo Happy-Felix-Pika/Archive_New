@@ -184,8 +184,16 @@
           : `<img class="media" src="${src}" alt="">`;
         const links = (m.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label || l.site)}</a>`);
         if (!links.length && m.post_url) links.push(`<a href="${esc(m.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>`);
-        bar.innerHTML += (m.artist ? ` <b>${esc(m.artist)}</b>` : '') + ` <span style="opacity:.7">${esc(m.filename || '')}</span> `
+        bar.innerHTML += ` <button class="uirt-btn ghost" data-fav style="color:#fff;padding:4px 10px">${m.is_favorite ? '★' : '☆'}</button>`
+          + (m.artist ? ` <b>${esc(m.artist)}</b>` : '') + ` <span style="opacity:.7">${esc(m.filename || '')}</span> `
           + links.join(' ') + ` <a href="${src}" download style="margin-left:auto">⬇ завантажити</a>`;
+        const fb = bar.querySelector('[data-fav]');
+        fb.onclick = async () => {
+          try {
+            const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' });
+            fb.textContent = r.is_favorite ? '★' : '☆';
+          } catch (e) { fb.title = e.message; }
+        };
       } else if (it.path) {
         const src = '/api/catalog/file?path=' + encodeURIComponent(it.path);
         stage.innerHTML = VIDEO.test(it.path) ? `<video class="media" src="${src}" controls autoplay loop></video>`
@@ -400,6 +408,7 @@
             artistId = a.id;
           }
           if (artistId) qs.set('artist_id', artistId);
+          if (f.pool) qs.set('subfolder', f.pool);
           const tagIds = [];
           if (f.tag_id) tagIds.push(f.tag_id);
           if (p.tag) {
@@ -427,6 +436,7 @@
         if (!p.chips || !p.listen) { chips.innerHTML = ''; return; }
         const c = [];
         if (f.artist) c.push(`<button class="uirt-chip on" data-x="1">@${esc(f.artist)} ×</button>`);
+        if (f.pool) c.push(`<button class="uirt-chip on" data-x="1">📚 ${esc(f.pool)} ×</button>`);
         if (f.tag) c.push(`<button class="uirt-chip on" data-x="1">${esc(f.tag)} ×</button>`);
         chips.innerHTML = c.join('') + (c.length ? ` <span class="uirt-muted" style="align-self:center">${ids.length}</span>` : '');
         chips.querySelectorAll('[data-x]').forEach(b => b.onclick = () => ctx.setFilter({}));
@@ -644,6 +654,116 @@
       } else if (p.js) {
         el.insertAdjacentHTML('beforeend', '<div class="uirt-muted" style="font-size:.8em">JS виконується в попередньому перегляді й готовому інтерфейсі</div>');
       }
+    },
+  };
+
+  blocks.pools = {
+    label: 'Пули', icon: '📚', group: 'data',
+    props: [
+      { k: 'artist', label: 'Лише цього автора (ім’я; порожньо — за вибраним або всі)', type: 'text' },
+      { k: 'follow', label: 'Показувати пули вибраного автора', type: 'bool', def: true },
+      { k: 'limit', label: 'Скільки (0 — всі)', type: 'number', def: 0 },
+      { k: 'height', label: 'Висота списку, px (0 — без прокрутки)', type: 'number', def: 400 },
+      { k: 'target', label: 'Після вибору перейти на сторінку (id)', type: 'text' },
+    ],
+    async render(el, p, ctx) {
+      const draw = async () => {
+        const f = RT.state.filter || {};
+        let artistId = '';
+        if (p.artist) {
+          const a = (await RT.artists().catch(() => [])).find(x => (x.artist_name || '').toLowerCase() === p.artist.toLowerCase().replace(/^@/, ''));
+          if (!a) { el.innerHTML = `<span class="uirt-err">Немає автора «${esc(p.artist)}»</span>`; return; }
+          artistId = a.id;
+        } else if (p.follow && f.artist_id) artistId = f.artist_id;
+        el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
+        let rows;
+        try { rows = await RT.api('/api/pools' + (artistId ? '?artist_id=' + artistId : '')); }
+        catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        rows = Array.isArray(rows) ? rows : [];
+        if (+p.limit > 0) rows = rows.slice(0, +p.limit);
+        el.innerHTML = rows.length ? `<div class="uirt-list" ${+p.height ? `style="--h:${+p.height}px"` : ''}>` + rows.map((r, i) =>
+          `<div class="row ${f.pool === r.name && String(f.artist_id) === String(r.artist_id) ? 'on' : ''}" data-i="${i}"><span>📚 ${esc(r.name)}${artistId ? '' : ` <span class="uirt-muted">· ${esc(r.artist_name)}</span>`}</span><b>${r.cnt || 0}</b></div>`).join('') + '</div>'
+          : '<span class="uirt-muted">Пулів немає</span>';
+        el.querySelectorAll('[data-i]').forEach(x => x.onclick = () => {
+          const r = rows[+x.dataset.i];
+          const on = f.pool === r.name && String(f.artist_id) === String(r.artist_id);
+          ctx.setFilter(on ? { artist_id: r.artist_id, artist: r.artist_name } : { artist_id: r.artist_id, artist: r.artist_name, pool: r.name });
+          if (p.target) ctx.go(p.target);
+        });
+      };
+      ctx.on('filter', draw);
+      draw();
+    },
+  };
+
+  blocks.upload = {
+    label: 'Завантаження файлів', icon: '⬆', group: 'data',
+    props: [
+      { k: 'artist', label: 'Автор (порожньо — поле для вводу)', type: 'text' },
+      { k: 'askFolder', label: 'Поле «тека / серія»', type: 'bool', def: true },
+      { k: 'askTags', label: 'Поле «теги»', type: 'bool', def: true },
+      { k: 'text', label: 'Напис у зоні', type: 'text', def: 'Перетягни файли сюди або натисни' },
+    ],
+    render(el, p, ctx) {
+      if (!['admin', 'moderator'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Завантажувати можуть модератори й адмін</span>'; return; }
+      el.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px">
+        ${p.artist ? '' : '<input class="uirt-input" data-k="artist" placeholder="Автор (порожньо — у корінь архіву)">'}
+        ${p.askFolder ? '<input class="uirt-input" data-k="folder" placeholder="Тека / серія (необов’язково)">' : ''}
+        ${p.askTags ? '<input class="uirt-input" data-k="tags" placeholder="Теги через кому (необов’язково)">' : ''}
+        <label class="uirt-drop" style="border:2px dashed var(--u-border);border-radius:var(--u-radius);padding:28px;text-align:center;cursor:pointer">
+          <input type="file" multiple hidden>${esc(p.text)}</label>
+        <div class="uirt-log uirt-muted" style="font-size:.9em;max-height:220px;overflow:auto"></div></div>`;
+      const drop = el.querySelector('.uirt-drop'), log = el.querySelector('.uirt-log');
+      const val = k => (el.querySelector(`[data-k=${k}]`) || {}).value?.trim() || '';
+      const send = async files => {
+        const artist = p.artist || val('artist');
+        let ok = 0;
+        for (const f of files) {
+          const line = document.createElement('div');
+          line.textContent = '⏳ ' + f.name;
+          log.prepend(line);
+          const fd = new FormData();
+          fd.append('file', f);
+          if (artist) fd.append('artist_name', artist);
+          if (val('folder')) fd.append('folder', val('folder'));
+          if (val('tags')) fd.append('tags', val('tags'));
+          try {
+            const r = await fetch('/api/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+            line.textContent = '✓ ' + f.name; ok++;
+          } catch (e) { line.textContent = '✕ ' + f.name + ' — ' + e.message; line.className = 'uirt-err'; }
+        }
+        if (ok) { delete _cache.artists; ctx.emit('filter', RT.state.filter || {}); }
+      };
+      const inp = drop.querySelector('input');
+      inp.onchange = () => { send([...inp.files]); inp.value = ''; };
+      drop.ondragover = e => { e.preventDefault(); drop.style.borderColor = 'var(--u-accent)'; };
+      drop.ondragleave = () => { drop.style.borderColor = ''; };
+      drop.ondrop = e => { e.preventDefault(); drop.style.borderColor = ''; send([...e.dataTransfer.files]); };
+    },
+  };
+
+  // Будь-яка сторінка стандартного інтерфейсу (на перевірку, дублікати, чат,
+  // онлайн, журнал, кошик, налаштування, сторінки застосунків…) — вбудована.
+  RT.standardPages = [
+    ['gallery', 'Арти'], ['catalog', 'Каталог'], ['artists', 'Автори'], ['recent', 'Нещодавні'],
+    ['pending', 'На перевірку / дублікати'], ['chat', 'Чат'], ['live', 'Онлайн'], ['runner', 'Запуск'],
+    ['overview', 'Огляд'], ['modlog', 'Журнал модераторів'], ['trash', 'Кошик'], ['config', 'Конфіг'],
+    ['access-codes', 'Користувачі й доступ'], ['apps', 'Застосунки'],
+  ];
+  blocks.standard = {
+    label: 'Сторінка стандартного інтерфейсу', icon: '🧩', group: 'data',
+    props: [
+      { k: 'page', label: 'Сторінка', type: 'select', options: RT.standardPages, def: 'pending' },
+      { k: 'custom', label: 'Або id сторінки застосунку (напр. app-sourcefind-main)', type: 'text' },
+      { k: 'height', label: 'Висота, px (0 — до кінця екрана)', type: 'number', def: 0 },
+    ],
+    render(el, p, ctx) {
+      const page = (p.custom || p.page || 'pending').trim();
+      const h = +p.height ? p.height + 'px' : 'calc(100vh - 120px)';
+      el.innerHTML = `<iframe src="/ui/ui-standard?embed=${encodeURIComponent(page)}" style="width:100%;height:${h};border:0;border-radius:var(--u-radius);background:var(--u-panel);display:block" loading="lazy"></iframe>`;
+      if (ctx.editing) el.insertAdjacentHTML('beforeend', '<div class="uirt-muted" style="font-size:.8em;margin-top:4px">Стандартний інтерфейс має бути увімкнений у «Застосунках».</div>');
     },
   };
 
