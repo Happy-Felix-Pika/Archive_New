@@ -846,7 +846,8 @@
       const tabs = (p.items || []).filter(t => RT.canSee(t, ctx.role));
       if (!tabs.length) { el.innerHTML = ctx.editing ? '<span class="uirt-muted">Додай вкладки в налаштуваннях: кожна показує блоки іншої сторінки</span>' : ''; return; }
       RT.state.tabs = RT.state.tabs || {};
-      const saved = RT.state.tabs[el.dataset.bid];
+      const key = ((ctx.page && ctx.page.id) || '') + ':' + el.dataset.bid;   // вибір вкладки — свій для кожної сторінки
+      const saved = RT.state.tabs[key];
       let cur = saved === -1 && p.collapse ? -1 : saved === undefined && p.collapse && p.startClosed ? -1 : Math.min(saved > 0 ? saved : 0, tabs.length - 1);
       const line = p.look !== 'pills';
       el.innerHTML = `<div class="tb" style="display:flex;gap:${line ? 0 : 6}px;flex-wrap:wrap;${line ? 'border-bottom:1px solid var(--u-border)' : ''}"></div><div class="tc uirt-page" style="padding:0"></div>`;
@@ -855,7 +856,7 @@
         tb.innerHTML = tabs.map((t, i) => `<button data-i="${i}" style="font:inherit;cursor:pointer;display:flex;gap:6px;align-items:center;${line
           ? `background:none;border:0;border-bottom:2px solid ${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? 'var(--u-text)' : 'var(--u-muted)'};padding:10px 16px;margin-bottom:-1px`
           : `border:1px solid var(--u-border);border-radius:calc(var(--u-radius)*.7);padding:7px 14px;background:${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? '#fff' : 'var(--u-text)'}`}" ${p.collapse ? `title="${i === cur ? 'Клік — закрити' : 'Клік — відкрити'}"` : ''}>${esc(t.label)}${p.collapse ? `<span style="opacity:.6;font-size:.8em">${i === cur ? '▴' : '▾'}</span>` : ''}<span class="n" data-n="${i}"></span></button>`).join('');
-        tb.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; cur = p.collapse && i === cur ? -1 : i; RT.state.tabs[el.dataset.bid] = cur; draw(); });
+        tb.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; cur = p.collapse && i === cur ? -1 : i; RT.state.tabs[key] = cur; draw(); });
         tc.style.marginTop = cur < 0 ? '0' : '14px';
         tabs.forEach((t, i) => {
           if (!t.count || !TAB_COUNT[t.count]) return;
@@ -870,8 +871,13 @@
         if (cur < 0) return;   // усі закриті
         const pg = (ctx.layout && ctx.layout.pages || []).find(x => x.id === tabs[cur].page);
         if (!pg) { tc.innerHTML = '<div class="uirt-block uirt-muted" style="grid-column:1/-1">Обери сторінку для цієї вкладки</div>'; return; }
-        if (pg.blocks.some(b => b.type === 'tabs' && (b.props.items || []).some(x => x.page === pg.id))) return;   // без нескінченного вкладення
-        pg.blocks.filter(b => RT.canSee(b, ctx.role)).forEach(b => { const d = document.createElement('div'); tc.appendChild(d); RT.renderBlock(d, b, ctx); });
+        if (ctx.page && pg.id === ctx.page.id) { tc.innerHTML = '<div class="uirt-block uirt-err" style="grid-column:1/-1">Вкладка показує ту саму сторінку, на якій стоїть — обери іншу (сховану з меню)</div>'; return; }
+        if ((ctx._tabDepth || 0) > 2 || pg.blocks.some(b => b.type === 'tabs' && (b.props.items || []).some(x => x.page === pg.id))) return;   // без нескінченного вкладення
+        // вміст вкладки — блоки іншої сторінки: у конструкторі їх не правлять тут (лише на тій сторінці)
+        const c2 = Object.create(ctx);
+        c2.editChildren = null; c2._tabDepth = (ctx._tabDepth || 0) + 1;
+        if (ctx.editing) tc.insertAdjacentHTML('beforeend', `<div class="uirt-muted" style="grid-column:1/-1;font-size:.8em">Вміст вкладки — сторінка «${esc(pg.title)}». Змінюй блоки на ній (вкладка «Сторінки»).</div>`);
+        pg.blocks.filter(b => RT.canSee(b, ctx.role)).forEach(b => { const d = document.createElement('div'); tc.appendChild(d); RT.renderBlock(d, b, c2); });
       };
       draw();
     },
@@ -2622,6 +2628,7 @@
 
   RT.normalize = function (l) {
     l = (l && typeof l === 'object') ? JSON.parse(JSON.stringify(l)) : {};
+    _seenIds.clear();
     l.theme = { ...RT.defaultTheme, ...(l.theme || {}) };
     l.css = l.css || ''; l.js = l.js || '';
     if (!Array.isArray(l.pages)) l.pages = [];
@@ -2629,11 +2636,20 @@
     l.pages.forEach((pg, i) => {
       pg.id = pg.id || ('p' + i); pg.title = pg.title || pg.id;
       pg.blocks = (pg.blocks || []).filter(b => b && b.type);
-      const fix = list => list.forEach(b => { b.id = b.id || RT.uid(); b.props = b.props || {}; b.cols = b.cols || 12; if (b.children) fix(b.children = b.children.filter(x => x && x.type)); });
       fix(pg.blocks);
     });
     return l;
   };
+  // однакові id блоків (зі старих копій сторінок/шаблонів) плутали сторінки й вкладки — робимо унікальними
+  const _seenIds = new Set();
+  function fix(list) {
+    list.forEach(b => {
+      if (!b.id || _seenIds.has(b.id)) b.id = RT.uid();
+      _seenIds.add(b.id);
+      b.props = b.props || {}; b.cols = b.cols || 12;
+      if (b.children) fix(b.children = b.children.filter(x => x && x.type));
+    });
+  }
 
   RT.defaults = function (type) {
     const d = blocks[type], props = {};
