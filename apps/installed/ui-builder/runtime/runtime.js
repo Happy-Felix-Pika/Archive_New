@@ -553,26 +553,67 @@
     new MutationObserver(() => { clearTimeout(t); t = setTimeout(paintBadges, 50); }).observe(document.body, { childList: true, subtree: true });
   };
 
+  // Кнопка на дії з цифрою — спільне для шапки й інших блоків
+  RT.btnHtml = (it, i, attr = 'data-hb') => {
+    const st = it.style === 'ghost' ? 'uirt-btn ghost' : it.style === 'danger' ? 'uirt-btn" style="background:#c0392b' : it.style === 'link' ? 'uirt-btn ghost" style="border:0' : 'uirt-btn';
+    return `<button class="${st}" ${attr}="${i}">${esc(it.label)}${RT.badgeHtml(it.badge)}</button>`;
+  };
+  const BTN_FIELDS = [
+    { k: 'label', label: 'Напис', type: 'text', def: 'Кнопка' },
+    { k: 'act', label: 'Що робить', type: 'action' },
+    { k: 'side', label: 'Де в шапці', type: 'select', options: [['right', 'Праворуч'], ['left', 'Ліворуч, біля назви'], ['center', 'Посередині']], def: 'right' },
+    { k: 'style', label: 'Вигляд', type: 'select', options: [['ghost', 'Контурна'], ['primary', 'Залита'], ['danger', 'Червона'], ['link', 'Як посилання']], def: 'ghost' },
+    { k: 'badge', label: 'Цифра на кнопці', type: 'counter' },
+    { k: 'confirm', label: 'Спитати перед виконанням (текст; порожньо — ні)', type: 'text' },
+    { k: 'roles', label: 'Кому видно', type: 'roles' },
+  ];
+  RT.BTN_FIELDS = BTN_FIELDS;
+
   blocks.header = {
     label: 'Шапка', icon: '🏠', group: 'layout',
     props: [
       { k: 'title', label: 'Заголовок (порожньо — назва архіву)', type: 'text' },
       { k: 'logo', label: 'Логотип (адреса картинки)', type: 'text' },
+      { k: 'logoH', label: 'Висота логотипа, px', type: 'number', def: 36 },
+      { k: 'layout', label: 'Розкладка', type: 'select', options: [['row', 'В один рядок: назва ліворуч, решта праворуч'], ['center', 'Назва по центру, кнопки й меню під нею'], ['split', 'Назва по центру, кнопки з боків']], def: 'row' },
+      { k: 'titleSize', label: 'Розмір назви, px (0 — звичайний)', type: 'number', def: 0 },
+      { k: 'titleLink', label: 'Клік по назві — на першу сторінку', type: 'bool', def: true },
+      { k: 'items', label: 'Свої кнопки в шапці', type: 'items', fields: BTN_FIELDS, def: [] },
       { k: 'nav', label: 'Меню сторінок', type: 'bool', def: true },
-      { k: 'user', label: 'Користувач і «Вийти»', type: 'bool', def: true },
-      { k: 'admin', label: 'Посилання адміна на стандартний інтерфейс', type: 'bool', def: true },
+      { k: 'user', label: 'Ім’я користувача', type: 'bool', def: true },
+      { k: 'logout', label: 'Кнопка «Вийти»', type: 'bool', def: true },
+      { k: 'admin', label: 'Кнопка адміна ⚙ (стандартний інтерфейс)', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
       const title = p.title || await RT.siteName();
-      el.innerHTML = `<div class="uirt-header">
-        ${p.logo ? `<img src="${esc(p.logo)}" alt="" style="height:36px">` : ''}
-        <span class="t">${esc(title)}</span>
-        ${p.nav ? `<nav class="uirt-nav">${navLinks(ctx)}</nav>` : ''}
-        ${p.admin && ctx.role === 'admin' ? '<a class="uirt-btn ghost" href="/ui/ui-standard" title="Налаштування, застосунки, користувачі — у стандартному інтерфейсі">⚙</a>' : ''}
-        ${p.user && ctx.user ? `<span class="uirt-muted">${esc(ctx.user.display_name || ctx.user.email)}</span>
-          <button class="uirt-btn ghost" data-act="logout">Вийти</button>` : ''}
-      </div>`;
+      const own = (p.items || []).filter(it => RT.canSee(it, ctx.role) && (!it.act || !RT.actions[it.act.id] || !RT.actions[it.act.id].roles || RT.actions[it.act.id].roles.includes(ctx.role)));
+      const side = s => own.map((it, i) => (it.side || 'right') === s ? RT.btnHtml(it, i) : '').join('');
+      const ts = +p.titleSize ? `font-size:${+p.titleSize}px;` : '';
+      const brand = `${p.logo ? `<img src="${esc(p.logo)}" alt="" style="height:${+p.logoH || 36}px">` : ''}<span class="t" ${p.titleLink ? 'data-home style="cursor:pointer;' + ts + '"' : `style="${ts}"`}>${esc(title)}</span>`;
+      const nav = p.nav ? `<nav class="uirt-nav">${navLinks(ctx)}</nav>` : '';
+      const right = `${side('right')}${p.admin && ctx.role === 'admin' ? '<a class="uirt-btn ghost" href="/ui/ui-standard" title="Налаштування, застосунки, користувачі — у стандартному інтерфейсі">⚙</a>' : ''}
+        ${p.user && ctx.user ? `<span class="uirt-muted">${esc(ctx.user.display_name || ctx.user.email)}</span>` : ''}
+        ${p.logout && ctx.user ? '<button class="uirt-btn ghost" data-act="logout">Вийти</button>' : ''}`;
+      const row = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+      if (p.layout === 'center') {
+        el.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+          <div style="${row};justify-content:center">${brand}</div>
+          <div style="${row};justify-content:center">${side('left')}${nav}${side('center')}${right}</div></div>`;
+      } else if (p.layout === 'split') {
+        el.innerHTML = `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center">
+          <div style="${row}">${side('left')}${nav}</div>
+          <div style="${row};justify-content:center">${brand}${side('center')}</div>
+          <div style="${row};justify-content:flex-end">${right}</div></div>`;
+      } else {
+        el.innerHTML = `<div class="uirt-header">${brand}${side('left')}<span style="flex:1"></span>${side('center')}${nav}${right}</div>`;
+        const t = el.querySelector('.t');
+        if (t) t.style.marginRight = '0';
+      }
       bindNav(el, ctx);
+      el.querySelectorAll('[data-hb]').forEach(b => b.onclick = () => { const it = own[+b.dataset.hb]; RT.runAction(it.act, ctx, b, it.confirm); });
+      const home = el.querySelector('[data-home]');
+      if (home) home.onclick = () => ctx.pages[0] && ctx.go(ctx.pages[0].id);
+      RT.paintBadges && RT.paintBadges();
     },
   };
 

@@ -314,6 +314,8 @@
     L.innerHTML = `<div class="uib-grp">Загальне</div>
       <div class="uib-f"><label>Назва архіву (угорі зліва)</label><input class="uib-in" data-brand value="${esc(S.brand || '')}" placeholder="ARCHIVE"></div>
       <div class="uib-f"><label>Відкривати першою</label><select class="uib-in" data-start><option value="">— як у стандартному —</option>${pagesOpt.map(([v, l]) => `<option value="${esc(v)}" ${S.startPage === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="uib-grp">Свої кнопки в шапці</div>
+      <div id="uib-std-tb"></div>
       <div class="uib-grp">Кнопки й елементи</div>
       <button class="uib-btn ${picking ? 'pri' : ''}" id="uib-pick" style="width:100%">🎯 Вибрати на сторінці…</button>
       <div class="uib-hint">Натисни, потім клікни будь-яку кнопку, вкладку чи блок у стандартному інтерфейсі праворуч — і обери: сховати від когось, перейменувати, свій стиль. Адмін завжди бачить усе (сховане — напівпрозоре).</div>
@@ -335,6 +337,16 @@
           <select class="uib-in" data-k="badge" style="margin-top:6px" title="Цифра біля пункту">${RT.counterOptions().map(([v, l]) => `<option value="${esc(v)}" ${(c.badge || '') === v ? 'selected' : ''}>${v ? '🔴 ' : ''}${esc(l)}</option>`).join('')}</select></div>`;
       }).join('')}
       <button class="uib-btn" id="uib-std-reset" style="width:100%;margin-top:8px">↺ Скинути меню як у стандартному</button>`;
+    S.topbar = S.topbar || [];
+    formInto($('#uib-std-tb', L), [{ k: 'topbar', label: 'Кнопки поруч із назвою сторінки / біля «Оновити»', type: 'items', fields: [
+      { k: 'label', label: 'Напис', type: 'text', def: 'Кнопка' },
+      { k: 'act', label: 'Що робить', type: 'action' },
+      { k: 'side', label: 'Де', type: 'select', options: [['right', 'Праворуч, біля «Оновити»'], ['left', 'Ліворуч, після назви сторінки']], def: 'right' },
+      { k: 'style', label: 'Вигляд', type: 'select', options: [['ghost', 'Контурна'], ['primary', 'Залита'], ['danger', 'Червона']], def: 'ghost' },
+      { k: 'badge', label: 'Цифра на кнопці', type: 'counter' },
+      { k: 'confirm', label: 'Спитати перед виконанням (текст)', type: 'text' },
+      { k: 'roles', label: 'Кому видно (адмін бачить завжди, напівпрозорою)', type: 'roles' },
+    ] }], S, () => { push(); stdApply(); });
     $('[data-brand]', L).oninput = e => { push(); S.brand = e.target.value; stdApply(); };
     $('[data-start]', L).onchange = e => { push(true); S.startPage = e.target.value; };
     $('#uib-pick').onclick = () => { picking = !picking; renderLeft(); if (picking) RT.toast && toast('Клікни елемент у стандартному інтерфейсі праворуч (Esc — скасувати)'); };
