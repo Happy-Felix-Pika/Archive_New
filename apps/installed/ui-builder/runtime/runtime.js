@@ -1811,7 +1811,8 @@
   const ADM = ['admin'], MODR = ['moderator', 'admin'];
   const only = (el, ctx, roles) => {
     if (roles.includes(ctx.role)) return false;
-    el.innerHTML = `<span class="uirt-muted">Лише для ${roles.length === 1 ? 'адміна' : 'модераторів і адміна'}</span>`;
+    // «Кому видно» блоку тут не допоможе: самі дані сервер віддає лише цим ролям
+    el.innerHTML = `<span class="uirt-muted">🔒 Ці дані архів показує лише ${roles.length === 1 ? 'адміну' : 'модераторам і адміну'}${ctx.editing ? ' — «Кому видно» блоку цього не змінює' : ''}</span>`;
     return true;
   };
   const dt = s => { try { return new Date(s).toLocaleString(); } catch (e) { return s || ''; } };
@@ -1831,7 +1832,7 @@
       { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      /* «Останні файли» — для всіх, хто увійшов */
       el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
       let rows;
       try { rows = await RT.api('/api/recent'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
@@ -2032,20 +2033,21 @@
       { k: 'desc', label: 'Описи', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      const adm = ctx.role === 'admin';   // список бачать усі, вмикати/вимикати — лише адмін
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/apps'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         if (!p.showUi) rows = rows.filter(a => a.type !== 'ui');
-        el.innerHTML = '<div class="uirt-muted" style="font-size:.85em;margin-bottom:8px">Увімкнення й вимкнення звичайних застосунків діє після перезапуску сервера; інтерфейсів — одразу.</div><div style="display:flex;flex-direction:column;gap:6px">' +
+        el.innerHTML = (adm ? '<div class="uirt-muted" style="font-size:.85em;margin-bottom:8px">Увімкнення й вимкнення звичайних застосунків діє після перезапуску сервера; інтерфейсів — одразу.</div>' : '') + '<div style="display:flex;flex-direction:column;gap:6px">' +
           rows.map(a => `<div class="uirt-card" data-a="${esc(a.id)}" style="display:flex;gap:10px;align-items:center;padding:9px 12px">
           <div style="flex:1;min-width:0"><b>${esc(a.name)}</b> <span class="uirt-muted" style="font-size:.8em">v${esc(a.version)}${a.type === 'ui' ? ' · 🖥 інтерфейс' : ''}${a.active_ui ? ' · активний' : ''}</span>
             ${p.desc ? `<div class="uirt-muted" style="font-size:.82em">${esc(a.description)}</div>` : ''}${a.error ? `<div class="uirt-err">${esc(a.error)}</div>` : ''}</div>
-          ${a.type === 'ui' && a.status === 'enabled' && !a.active_ui ? '<button class="uirt-btn ghost" data-act>Зробити активним</button>' : ''}
-          <button class="uirt-btn ${a.status === 'enabled' ? 'ghost' : ''}" data-t>${a.status === 'enabled' ? 'Вимкнути' : 'Увімкнути'}</button></div>`).join('') + '</div>';
+          ${adm && a.type === 'ui' && a.status === 'enabled' && !a.active_ui ? '<button class="uirt-btn ghost" data-act>Зробити активним</button>' : ''}
+          ${adm ? `<button class="uirt-btn ${a.status === 'enabled' ? 'ghost' : ''}" data-t>${a.status === 'enabled' ? 'Вимкнути' : 'Увімкнути'}</button>` : `<span class="uirt-muted" style="font-size:.85em">${a.status === 'enabled' ? '✓ увімкнено' : 'вимкнено'}</span>`}</div>`).join('') + '</div>';
         el.querySelectorAll('[data-a]').forEach(c => {
           const a = rows.find(x => x.id === c.dataset.a);
-          c.querySelector('[data-t]').onclick = e => {
+          const tg = c.querySelector('[data-t]');
+          if (tg) tg.onclick = e => {
             if (a.status === 'enabled' && a.active_ui && !confirm('Це активний інтерфейс. Вимкнути? Архів покаже вибір інтерфейсу.')) return;
             busy(e.target, async () => {
               const r = await RT.api(`/api/apps/${a.id}/${a.status === 'enabled' ? 'disable' : 'enable'}`, { method: 'POST' });
@@ -2167,12 +2169,12 @@
       { k: 'access', label: 'Кнопка 🔑 «Хто бачить цей архів»', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      const isAdm = ctx.role === 'admin';   // список — усім (бачать ті архіви, до яких їм дали доступ); підключати — адмін
       const me = (ctx.user || {}).user_id;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/external-archives'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-        el.innerHTML = (p.add ? `<form class="uirt-card" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        el.innerHTML = (p.add && isAdm ? `<form class="uirt-card" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
             <input class="uirt-input" data-f="label" placeholder="Назва" style="width:160px"><input class="uirt-input" data-f="base_url" placeholder="https://адреса-архіву" style="flex:1;min-width:200px">
             <input class="uirt-input" data-f="access_key" placeholder="Ключ доступу від того архіву" style="flex:1;min-width:200px"><input class="uirt-input" data-f="my_identity" placeholder="Твій нік для чату (необов’язково)" style="width:200px">
             <button class="uirt-btn">＋ Підключити</button></form>` : '') +
@@ -2360,12 +2362,14 @@
     label: 'Версія архіву', icon: 'ℹ', group: 'admin',
     props: [{ k: 'check', label: 'Перевіряти, чи є новіша', type: 'bool', def: true }],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      /* версія — усім; перевірка оновлень — лише адміну */
       const draw = async force => {
         el.innerHTML = '<span class="uirt-muted">Перевіряю…</span>';
         let v;
-        try { v = await RT.api('/api/version/check' + (force ? '?force=1' : '')); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+        const adm = ctx.role === 'admin';
+        try { v = adm ? await RT.api('/api/version/check' + (force ? '?force=1' : '')) : await RT.api('/api/version'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         const l = v.latest || {};
+        if (!adm) p = { ...p, check: false };
         el.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Збірка ${esc(v.build || '?')}</b> <span class="uirt-muted">${esc(v.short || '')}${v.date ? ' · ' + dt(v.date) : ''}</span>
           ${p.check ? (l.status === 'current' ? '<span style="color:#3ccf8e">✓ Актуальна</span>' : l.status === 'outdated' ? `<span style="color:#f0b429">⬆ Є новіша від ${dt(l.latest_date)} — онови контейнер</span>` : `<span class="uirt-muted">${esc(l.reason || 'Не вдалося перевірити')}</span>`) : ''}
           ${p.check ? '<button class="uirt-btn ghost" data-r>⟳ Перевірити</button>' : ''}</div>`;
