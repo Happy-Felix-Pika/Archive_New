@@ -915,9 +915,30 @@ curl -b cookies.txt http://localhost:5000/api/jobs
 
 ## Інтерфейс як доповнення (`"type": "ui"`)
 
-Інтерфейс архіву — це звичайний застосунок у `apps/installed/`, а не частина ядра.
-Стандартний лежить у `apps/installed/ui-standard/`. Можна зробити свій і не
+Інтерфейс архіву — це звичайний застосунок, а не частина ядра.
+Стандартний лежить в образі: `apps/installed/ui-standard/`. Можна зробити свій і не
 чіпати ні ядро, ні стандартний.
+
+**Куди класти свій.** У Docker — у `/data/ui-apps/<id>/` (на диску: `./data/ui-apps/<id>/`
+поруч із `docker-compose.yml`). Тека `apps/installed` живе всередині образу й
+переписується при кожному оновленні. Ядро шукає інтерфейси в обох місцях.
+
+**Свій на основі стандартного:**
+
+1. `docker cp <контейнер>:/app/apps/installed/ui-standard ./data/ui-apps/ui-my`
+2. У `manifest.json`: `"id": "ui-my"` (= назва теки), `"name": "Мій інтерфейс"`.
+3. В `ui/index.html` заміни всі `/apps/ui-standard/` на `/apps/ui-my/`.
+4. `docker compose restart` → «Застосунки» → «Зробити активним».
+5. Далі правиш файли — зміни видно після Ctrl+F5, перезапуск не потрібен.
+
+Копія не оновлюється разом зі стандартним. Зламалось — `/ui-select` і обрати стандартний.
+
+**Свій з нуля** — тека з `manifest.json` (нижче) і `ui/index.html`. Посилання на свої
+файли — абсолютні (`/apps/ui-my/ui/app.js`): сторінка відкривається за адресою `/`.
+Дані — з тих самих `/api/…`, що й у стандартного (вхід: `POST /api/auth/login`,
+хто я: `GET /api/auth/me`, арти: `GET /api/gallery/ids`, `/api/gallery/thumb/<id>`,
+`/api/gallery/stream/<id>`, `/api/gallery/meta/<id>`, каталог: `/api/catalog/list?path=`,
+автори: `/api/artists`, теги: `/api/tags`, лічильники: `/api/stats`).
 
 ```json
 {
