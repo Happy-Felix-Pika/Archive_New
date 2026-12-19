@@ -426,12 +426,9 @@
      },
      {
       "id": "s27",
-      "type": "standard",
+      "type": "online-search",
       "cols": 10,
-      "props": {
-       "page": "live",
-       "height": 0
-      }
+      "props": {}
      }
     ]
    },
@@ -466,11 +463,10 @@
      },
      {
       "id": "s30",
-      "type": "standard",
+      "type": "chat",
       "cols": 10,
       "props": {
-       "page": "chat",
-       "height": 0
+       "height": 650
       }
      }
     ]

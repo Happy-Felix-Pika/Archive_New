@@ -13,6 +13,7 @@
   ],
   "backend": "backend",
   "table_prefix": "live_",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [
     {
       "id": "live",
