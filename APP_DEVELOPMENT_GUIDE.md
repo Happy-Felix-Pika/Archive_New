@@ -982,11 +982,15 @@ API (лише адмін): `GET /api/apps/ui-builder/list`, `GET .../load/<id>`,
 `POST .../save {id?, new, name, description, layout, activate}`,
 `POST .../activate/<id>`, `POST .../delete/<id>`.
 
-Блоки рушія: header, menu, spacer, search, feed, artists, pools, tags, stats, catalog,
-upload, standard, heading, text, button, image, user, html. Блок `standard` вбудовує
-будь-яку сторінку стандартного інтерфейсу (на перевірку, дублікати, чат, онлайн,
-журнал, кошик, конфіг, сторінки застосунків) через `/ui/ui-standard?embed=<сторінка>` —
-без бічного меню й шапки. Стандартний для цього має бути увімкнений.
+Блоки ядра (у рушії): header, menu, spacer, search, feed, tags, tag-suggestions, stats,
+catalog, upload, heading, text, button, image, user, html; адміністрування — recent, jobs,
+trash, modlog, users, apps, settings, access-keys, connected-archives.
+Блоки застосунків: furry — artists, pools, artists-manage, runner, download-settings;
+duplicates — pending-files, dup-pairs; sourcefind — source-review, sourcefind-panel;
+chat — chat, chat-unread; online — online-search, online-credentials;
+e621 / inkbunny — e621-archiver / inkbunny-archiver; telegram — telegram-account.
+Старий блок `standard` (вбудована сторінка стандартного) лишився лише для сумісності
+й у палітрі не показується.
 
 **Блоки від застосунків.** Застосунок може принести свої блоки для конструктора:
 у `manifest.json` — `"ui_blocks": ["ui/blocks.js"]`. Файл реєструє блоки в `UIRT.blocks`

@@ -105,4 +105,31 @@
       else st.textContent = 'Введи запит і натисни «Шукати»';
     },
   };
+
+  RT.blocks['online-credentials'] = {
+    label: 'Мої дані для джерел', icon: '🔐', group: 'data',
+    props: [{ k: 'hint', label: 'Пояснення', type: 'bool', def: true }],
+    async render(el, p) {
+      let srcs, creds;
+      try { [srcs, creds] = await Promise.all([RT.api('/api/live/sources'), RT.api('/api/live/credentials')]); }
+      catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      srcs = srcs.filter(s => (s.credential_fields || []).length);
+      if (!srcs.length) { el.innerHTML = '<span class="uirt-muted">Жодне джерело не потребує даних</span>'; return; }
+      el.innerHTML = (p.hint ? '<div class="uirt-muted" style="font-size:.88em;margin-bottom:8px">Твої власні логіни й ключі для «Онлайн» — у кожного користувача свої.</div>' : '') +
+        srcs.map(s => `<form class="uirt-card" data-s="${esc(s.id)}" style="margin-bottom:8px"><b>${esc(s.label)}</b> ${s.configured ? '<span style="color:#3ccf8e">● налаштовано</span>' : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${s.credential_fields.map(f => {
+            const cur = (creds[s.id] || {});
+            const secret = /key|pass|token|secret/i.test(f.key) || f.type === 'password';
+            return `<input class="uirt-input" data-k="${esc(f.key)}" type="${secret ? 'password' : 'text'}" style="flex:1;min-width:160px"
+              placeholder="${esc(f.label)}${secret && (f.filled || cur['has_' + f.key]) ? ' (збережено)' : ''}" value="${secret ? '' : esc(cur[f.key] || '')}">`;
+          }).join('')}<button class="uirt-btn">💾</button></div><span class="ok uirt-muted" style="font-size:.85em"></span></form>`).join('');
+      el.querySelectorAll('[data-s]').forEach(fm => fm.onsubmit = async e => {
+        e.preventDefault();
+        const vals = {};
+        fm.querySelectorAll('[data-k]').forEach(i => { if (i.value.trim()) vals[i.dataset.k] = i.value.trim(); });
+        try { await RT.api('/api/live/credentials', { method: 'POST', body: { [fm.dataset.s]: vals } }); fm.querySelector('.ok').textContent = '✓ Збережено'; delete RT._liveSrcCache; }
+        catch (x) { fm.querySelector('.ok').innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; }
+      });
+    },
+  };
 })();

@@ -17,6 +17,7 @@
   ],
   "backend": "backend",
   "table_prefix": "telegram_",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [],
   "pages": [],
   "scripts": [
