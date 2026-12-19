@@ -81,7 +81,16 @@
   }
 
   const curPage = () => E.layout.pages[E.page] || { id: '', title: '', blocks: [] };
-  const findBlock = id => curPage().blocks.find(b => b.id === id);
+  // де лежить блок: сторінка або всередині підкладки
+  function locate(id, list = curPage().blocks, parent = null) {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === id) return { list, i, b: list[i], parent };
+      if (list[i].children) { const r = locate(id, list[i].children, list[i]); if (r) return r; }
+    }
+    return null;
+  }
+  const findBlock = id => (locate(id) || {}).b;
+  const isInside = (id, ancestor) => !!(ancestor.children && locate(id, ancestor.children));
 
   function toast(msg, err) {
     const t = document.createElement('div');
@@ -322,7 +331,8 @@
           <input class="uib-in" data-k="icon" value="${esc(c.icon || ic)}" style="width:44px">
           <input class="uib-in" data-k="label" value="${esc(c.label || lab)}">
           <button class="uib-btn" data-u ${i ? '' : 'disabled'}>↑</button><button class="uib-btn" data-d ${i < nav.length - 1 ? '' : 'disabled'}>↓</button></div>
-          <div class="uib-roles"><span class="h">Сховати від:</span>${HIDE_ROLES.map(([r, l]) => `<label><input type="checkbox" data-h="${r}" ${(c.hideFor || []).includes(r) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>`;
+          <div class="uib-roles"><span class="h">Сховати від:</span>${HIDE_ROLES.map(([r, l]) => `<label><input type="checkbox" data-h="${r}" ${(c.hideFor || []).includes(r) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+          <select class="uib-in" data-k="badge" style="margin-top:6px" title="Цифра біля пункту">${RT.counterOptions().map(([v, l]) => `<option value="${esc(v)}" ${(c.badge || '') === v ? 'selected' : ''}>${v ? '🔴 ' : ''}${esc(l)}</option>`).join('')}</select></div>`;
       }).join('')}
       <button class="uib-btn" id="uib-std-reset" style="width:100%;margin-top:8px">↺ Скинути меню як у стандартному</button>`;
     $('[data-brand]', L).oninput = e => { push(); S.brand = e.target.value; stdApply(); };
@@ -335,7 +345,7 @@
     const order = () => nav.map(n => n.dataset.page);
     $$('[data-m]', L).forEach(c => {
       const p = c.dataset.m, m = () => (S.menu[p] = S.menu[p] || {});
-      $$('[data-k]', c).forEach(i => i.oninput = () => { push(); m()[i.dataset.k] = i.value; stdApply(); });
+      $$('[data-k]', c).forEach(i => i.oninput = i.onchange = () => { push(); m()[i.dataset.k] = i.value; stdApply(); });
       $$('[data-h]', c).forEach(cb => cb.onchange = () => { push(true); m().hideFor = $$('[data-h]', c).filter(x => x.checked).map(x => x.dataset.h); stdApply(); });
       const move = dlt => {
         push(true);
@@ -432,6 +442,7 @@
         <div class="uib-f"><label>id (для посилань і кнопок)</label><input class="uib-in" data-k="id" value="${esc(pg.id)}"></div>
         <div class="uib-f"><label>Кому видно</label>${rolesHtml(pg.roles)}</div>
         <div class="uib-f ck"><label><input type="checkbox" data-k="hidden" ${pg.hidden ? 'checked' : ''}> Не показувати в меню</label></div>
+        <div class="uib-f"><label>Цифра біля назви в меню</label><select class="uib-in" data-k="badge">${RT.counterOptions().map(([v, l]) => `<option value="${esc(v)}" ${(pg.badge || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
         <div class="uib-row"><button class="uib-btn" data-a="open">Відкрити</button><button class="uib-btn" data-a="up" title="Вище">↑</button>
           <button class="uib-btn" data-a="down" title="Нижче">↓</button><button class="uib-btn" data-a="dup" title="Копія">⧉</button>
           <button class="uib-btn danger" data-a="del" title="Видалити">🗑</button></div></div>`).join('') +
@@ -587,6 +598,7 @@
       user: E.me, role: E.viewRole, pages, page: pg, layout: E.layout, editing: true,
       go: id => { const i = pages.findIndex(p => p.id === id); if (i >= 0) { E.page = i; E.sel = null; renderAll(); } },
     });
+    ctx.editChildren = editChildren;
     RT.ctx = ctx;
     C.innerHTML = `<div class="uirt-root"><div class="uirt-page" id="uib-page"></div></div>`;
     applyCanvasTheme();
@@ -624,6 +636,7 @@
     RT.renderBlock(content, b, ctx);
     content.style.gridColumn = '';
     w.addEventListener('click', e => {
+      if (e.target.closest('.uib-item') !== w) return;   // клік по блоку всередині підкладки — його
       if (E.interact && !e.target.closest('.uib-tool')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -632,12 +645,13 @@
       if (E.sel !== b.id) { E.sel = b.id; $$('.uib-item').forEach(x => x.classList.toggle('sel', x.dataset.id === b.id)); renderRight(); }
     }, true);
     w.ondragstart = e => {
+      e.stopPropagation();
       if (E.interact) { e.preventDefault(); return; }
       e.dataTransfer.setData('text/uib-move', b.id);
       e.dataTransfer.effectAllowed = 'move';
     };
     w.ondragover = e => {
-      e.preventDefault();
+      e.preventDefault(); e.stopPropagation();
       const r = w.getBoundingClientRect();
       const after = (+b.cols >= 12) ? (e.clientY > r.top + r.height / 2) : (e.clientX > r.left + r.width / 2);
       w.classList.toggle('drop-after', after);
@@ -645,42 +659,62 @@
     };
     w.ondragleave = () => w.classList.remove('drop-after', 'drop-before');
     w.ondrop = e => {
-      e.preventDefault();
+      e.preventDefault(); e.stopPropagation();
       const after = w.classList.contains('drop-after');
       w.classList.remove('drop-after', 'drop-before');
-      const idx = curPage().blocks.findIndex(x => x.id === b.id) + (after ? 1 : 0);
-      dropAt(e, idx);
+      const loc = locate(b.id);
+      if (loc) dropAt(e, loc.i + (after ? 1 : 0), loc.list, loc.parent);
     };
     return w;
   }
 
-  function dropAt(e, idx) {
-    const blocks = curPage().blocks;
+  function dropAt(e, idx, list = curPage().blocks, parent = null) {
     const nt = e.dataTransfer.getData('text/uib-new');
     const mv = e.dataTransfer.getData('text/uib-move');
-    if (nt) { addBlock(nt, idx); return; }
+    if (nt) { addBlock(nt, idx, list); return; }
     if (mv) {
-      const from = blocks.findIndex(x => x.id === mv);
-      if (from < 0) return;
+      const src = locate(mv);
+      if (!src) return;
+      if (parent && (parent.id === mv || isInside(parent.id, src.b))) { toast('Підкладку не можна покласти саму в себе', true); return; }
       push(true);
-      const [it] = blocks.splice(from, 1);
-      blocks.splice(from < idx ? idx - 1 : idx, 0, it);
-      E.sel = it.id;
+      src.list.splice(src.i, 1);
+      const at = src.list === list && src.i < idx ? idx - 1 : idx;
+      list.splice(Math.min(at, list.length), 0, src.b);
+      E.sel = src.b.id;
       renderCanvas(); renderRight();
     }
   }
 
-  function addBlock(type, idx) {
+  // блоки всередині підкладки на полотні: свої рамки, перетягування, кидання всередину
+  function editChildren(box, g) {
+    g.children = g.children || [];
+    box.classList.add('uib-gbox');
+    if (!g.children.length) box.innerHTML = '<div class="uib-empty" style="padding:22px 10px">Перетягни сюди блоки<br><span style="font-size:.85em">або виділи підкладку й клікни блок у палітрі</span></div>';
+    g.children.forEach(k => {
+      const it = itemEl(k);
+      if (box.dataset.flex) { it.style.gridColumn = ''; if (+k.cols < 12) it.style.flex = `0 1 calc(${(+k.cols / 12) * 100}% - 12px)`; }
+      box.appendChild(it);
+    });
+    box.ondragover = e => { e.preventDefault(); e.stopPropagation(); box.classList.add('uib-page-drop'); };
+    box.ondragleave = e => { if (e.target === box) box.classList.remove('uib-page-drop'); };
+    box.ondrop = e => { e.preventDefault(); e.stopPropagation(); box.classList.remove('uib-page-drop'); dropAt(e, g.children.length, g.children, g); };
+  }
+
+  function addBlock(type, idx, list) {
     if (E.page === -1 || !E.layout.pages[E.page]) { toast('Блоки ставляться на свої сторінки — відкрий або створи сторінку (вкладка «Сторінки»)', true); return; }
-    const blocks = curPage().blocks;
+    let blocks = list || curPage().blocks;
     if (idx === undefined) {
-      const s = blocks.findIndex(x => x.id === E.sel);
-      idx = s >= 0 ? s + 1 : blocks.length;
+      const loc = E.sel && locate(E.sel);
+      if (loc && loc.b.type === 'group') { blocks = loc.b.children = loc.b.children || []; idx = blocks.length; }   // у виділену підкладку
+      else if (loc) { blocks = loc.list; idx = loc.i + 1; }
+      else idx = blocks.length;
     }
     push(true);
     const wide = ['header', 'feed', 'catalog', 'stats', 'search', 'spacer', 'menu'].includes(type);
     const b = { id: RT.uid(), type, cols: wide ? 12 : 6, props: RT.defaults(type) };
     if (type === 'header') b.card = true;
+    if (type === 'group') { b.children = []; b.cols = 12; }
+    if (blocks !== curPage().blocks) b.cols = ['buttons', 'button', 'text', 'heading', 'image', 'user', 'chat-unread'].includes(type) ? 3 : 12;
     blocks.splice(idx, 0, b);
     E.sel = b.id;
     renderCanvas(); renderRight();
@@ -693,24 +727,29 @@
   }
 
   function removeBlock(id) {
-    const blocks = curPage().blocks, i = blocks.findIndex(x => x.id === id);
-    if (i < 0) return;
+    const loc = locate(id);
+    if (!loc) return;
     push(true);
-    blocks.splice(i, 1);
+    loc.list.splice(loc.i, 1);
     E.sel = null;
     renderCanvas(); renderRight();
   }
 
   function blockAction(id, a) {
-    const blocks = curPage().blocks, i = blocks.findIndex(x => x.id === id), b = blocks[i];
-    if (!b) return;
+    const loc = locate(id);
+    if (!loc) return;
+    const blocks = loc.list, i = loc.i, b = loc.b;
     if (a === 'del') { removeBlock(id); return; }
     push(true);
     if (a === 'narrow') b.cols = Math.max(1, (+b.cols || 12) - 1);
     else if (a === 'wide') b.cols = Math.min(12, (+b.cols || 12) + 1);
     else if (a === 'up' && i > 0) [blocks[i - 1], blocks[i]] = [blocks[i], blocks[i - 1]];
     else if (a === 'down' && i < blocks.length - 1) [blocks[i + 1], blocks[i]] = [blocks[i], blocks[i + 1]];
-    else if (a === 'dup') { const c = JSON.parse(JSON.stringify(b)); c.id = RT.uid(); blocks.splice(i + 1, 0, c); E.sel = c.id; }
+    else if (a === 'dup') {
+      const c = JSON.parse(JSON.stringify(b));
+      const reid = x => { x.id = RT.uid(); (x.children || []).forEach(reid); };
+      reid(c); blocks.splice(i + 1, 0, c); E.sel = c.id;
+    }
     E.sel = E.sel || id;
     renderCanvas(); renderRight();
   }
@@ -818,6 +857,7 @@
     const id = 'f-' + f.k;
     switch (f.type) {
       case 'action': case 'items': case 'page': return `<div class="uib-f" data-cx="${f.k}"></div>`;
+      case 'counter': return fieldHtml({ ...f, type: 'select', options: RT.counterOptions() }, v ?? '');
       case 'bool': return `<div class="uib-f ck"><label><input type="checkbox" data-f="${f.k}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>${h}</div>`;
       case 'select': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><select class="uib-in" id="${id}" data-f="${f.k}">${f.options.map(([o, l]) => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${h}</div>`;
       case 'textarea': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><textarea class="uib-in" id="${id}" data-f="${f.k}">${esc(v)}</textarea>${h}</div>`;
@@ -1009,6 +1049,7 @@
     }
     E.me = me;
     await RT.loadAppBlocks();
+    RT.startBadges();
     shell();
     const qs = new URLSearchParams(location.search);
     const id = qs.get('id'), tplId = qs.get('template');

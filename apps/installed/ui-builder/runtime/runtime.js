@@ -57,7 +57,7 @@
     ocean:  { bg: '#0b1220', panel: '#121c2e', text: '#e4ecf8', muted: '#8696b0', accent: '#3fa7ff', border: '#1e2a40' },
   };
   RT.defaultTheme = { ...RT.themes.dark, radius: 12, font: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-    fontSize: 15, gap: 14, maxWidth: 1400, tile: 180 };
+    fontSize: 15, gap: 14, maxWidth: 0, tile: 180 };
 
   RT.applyTheme = function (el, theme) {
     const t = { ...RT.defaultTheme, ...(theme || {}) };
@@ -95,6 +95,7 @@
 .uirt-tile{position:relative;display:block;aspect-ratio:1;border-radius:calc(var(--u-radius)*.7);overflow:hidden;background:var(--u-border);cursor:pointer}
 .uirt-tile img{width:100%;height:100%;object-fit:var(--fit,cover);display:block;transition:transform .2s}
 .uirt-tile:hover img{transform:scale(1.04)}
+.uirt-badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:99px;background:#ef4444;color:#fff;font-size:.72em;font-weight:700;line-height:18px;text-align:center;vertical-align:middle}
 .uirt-tile .nothumb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:2em;opacity:.5}
 .uirt-tile .cap{position:absolute;left:0;right:0;bottom:0;padding:4px 7px;font-size:.78em;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uirt-tile .vid{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:1px 6px;font-size:.75em}
@@ -116,19 +117,22 @@
 .uirt-crumbs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;align-items:center}
 .uirt-crumbs a{cursor:pointer;text-decoration:none}
 .uirt-err{color:#ff6b6b;font-size:.9em}
-.uirt-viewer{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-family:var(--u-font)}
-.uirt-viewer .stage{position:relative;z-index:1}
+.uirt-viewer{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-family:var(--u-font);overflow:hidden}
+.uirt-viewer .stage{position:relative;z-index:1;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;padding:14px 70px 6px}
 .uirt-viewer .bar,.uirt-viewer .nav,.uirt-viewer .x{z-index:2}
-.uirt-viewer .media{max-width:96vw;max-height:88vh;object-fit:contain}
-.uirt-viewer .bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:12px;align-items:center;padding:10px 16px;background:linear-gradient(transparent,rgba(0,0,0,.8));flex-wrap:wrap}
+.uirt-viewer .media{max-width:100%;max-height:100%;object-fit:contain}
+.uirt-viewer .bar{position:relative;width:100%;display:flex;gap:12px;align-items:center;padding:10px 16px;background:linear-gradient(transparent,rgba(0,0,0,.6));flex-wrap:wrap;max-height:46vh;overflow:auto;flex-shrink:0}
 .uirt-viewer .bar a{color:#fff}
-.uirt-viewer .nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.1);border:0;color:#fff;font-size:28px;width:52px;height:80px;cursor:pointer;border-radius:10px}
+.uirt-viewer .nav{position:absolute;top:40%;transform:translateY(-50%);background:rgba(255,255,255,.1);border:0;color:#fff;font-size:28px;width:52px;height:80px;cursor:pointer;border-radius:10px}
 .uirt-viewer .nav:hover{background:rgba(255,255,255,.2)}
 .uirt-viewer .prev{left:10px}.uirt-viewer .next{right:10px}
 .uirt-viewer .x{position:absolute;top:10px;right:14px;background:none;border:0;color:#fff;font-size:30px;cursor:pointer}
 .uirt-login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .uirt-login form{width:min(360px,100%);display:flex;flex-direction:column;gap:10px}
-@media (max-width:700px){.uirt-page>.uirt-block{grid-column:1/-1!important}.uirt-block.hide-m{display:none}}
+@media (max-width:700px){.uirt-burger{display:inline-flex!important;margin-bottom:6px}.uirt-collapsible{display:none!important}.uirt-collapsible.open{display:flex!important;flex-direction:column}
+.uirt-header{gap:8px}.uirt-header .t{font-size:1.1em}}
+@media (max-width:700px){.uirt-gin>.uirt-block{grid-column:1/-1!important;flex:1 1 100%!important}.uirt-single .st1{padding:8px 44px!important}.uirt-single .nav{width:36px!important;height:60px!important}.uirt-viewer .stage{padding:8px 44px 4px}.uirt-grid{grid-template-columns:repeat(auto-fill,minmax(min(var(--tile,var(--u-tile)),46vw),1fr))}
+.uirt-page>.uirt-block{grid-column:1/-1!important}.uirt-block.hide-m{display:none}}
 `;
 
   function injectCss(id, css) {
@@ -457,6 +461,7 @@
         { k: 'act', label: 'Що робить', type: 'action' },
         { k: 'style', label: 'Вигляд', type: 'select', options: [['primary', 'Залита'], ['ghost', 'Контурна'], ['danger', 'Червона'], ['link', 'Як посилання']], def: 'primary' },
         { k: 'confirm', label: 'Спитати перед виконанням (текст; порожньо — ні)', type: 'text' },
+        { k: 'badge', label: 'Цифра на кнопці', type: 'counter' },
         { k: 'roles', label: 'Кому видно', type: 'roles' },
       ], def: [{ label: '📄 Головна', act: { id: 'page.go', args: { page: '' } }, style: 'primary' }] },
       { k: 'layout', label: 'Розкладка', type: 'select', options: [['row', 'В ряд'], ['column', 'Стовпчиком'], ['menu', 'Випадне меню (одна кнопка)'], ['select', 'Випадний список']], def: 'row' },
@@ -477,7 +482,7 @@
       if (p.layout === 'menu') {
         el.innerHTML = `<div style="position:relative;display:flex;justify-content:${p.align === 'stretch' ? 'stretch' : p.align}"><button class="uirt-btn" data-m style="${st}">${esc(p.menuLabel || '☰ Дії')} ▾</button>
           <div class="uirt-card" data-list style="display:none;position:absolute;top:100%;z-index:60;margin-top:4px;padding:6px;min-width:220px;box-shadow:0 10px 30px #0008">
-          ${items.map((it, i) => `<div class="uirt-list"><div class="row" data-i="${i}">${esc(it.label)}</div></div>`).join('')}</div></div>`;
+          ${items.map((it, i) => `<div class="uirt-list"><div class="row" data-i="${i}"><span>${esc(it.label)}</span>${RT.badgeHtml(it.badge)}</div></div>`).join('')}</div></div>`;
         const m = el.querySelector('[data-m]'), list = el.querySelector('[data-list]');
         m.onclick = e => { e.stopPropagation(); list.style.display = list.style.display === 'none' ? '' : 'none'; };
         document.addEventListener('click', () => { list.style.display = 'none'; });
@@ -485,9 +490,59 @@
         return;
       }
       el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;flex-direction:${p.layout === 'column' ? 'column' : 'row'};justify-content:${p.align === 'stretch' ? 'stretch' : p.align};align-items:${p.layout === 'column' ? (p.align === 'stretch' ? 'stretch' : p.align) : 'center'}">
-        ${items.map((it, i) => `<button class="${cls(it.style)}" data-i="${i}" ${st ? `style="${st}"` : ''}>${esc(it.label)}</button>`).join('')}</div>`;
+        ${items.map((it, i) => `<button class="${cls(it.style)}" data-i="${i}" ${st ? `style="${st}"` : ''}>${esc(it.label)}${RT.badgeHtml(it.badge)}</button>`).join('')}</div>`;
       el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const it = items[+b.dataset.i]; RT.runAction(it.act, ctx, b, it.confirm); });
     },
+  };
+
+  // ── лічильники-індикатори (цифра на кнопці, пункті меню, вкладці) ──
+  // RT.counters[id] = { label, app, get: async () => число }. Застосунки додають свої.
+  RT.counters = RT.counters || {};
+  Object.assign(RT.counters, {
+    chat: { label: 'Чат: непрочитані', app: 'chat', get: async () => ((await RT.api('/api/chat/unread-count')) || {}).count || 0 },
+    pending: { label: 'На перевірку: файли', app: 'duplicates', get: async () => ((await RT.api('/api/pending?limit=1')) || {}).total || 0 },
+    dups: { label: 'Дублікати в архіві', app: 'duplicates', get: async () => { const r = await RT.api('/api/duplicate-scan'); return (Array.isArray(r) ? r : (r.items || [])).length; } },
+    tagsugg: { label: 'Запропоновані теги', get: async () => ((await RT.api('/api/tag-suggestions')).items || []).length },
+    sources: { label: 'Джерела на підтвердження', app: 'sourcefind', get: async () => (await RT.api('/api/apps/sourcefind/review')).length },
+    reviewAll: { label: 'Усе «на перевірку» разом', get: async () => {
+      const ks = ['pending', 'dups', 'tagsugg', 'sources'].filter(k => !RT.counters[k].app || RT.hasApp(RT.counters[k].app));
+      return (await Promise.all(ks.map(k => RT.counters[k].get().catch(() => 0)))).reduce((a, b) => a + b, 0);
+    } },
+    jobs: { label: 'Фонові задачі, що йдуть', get: async () => (await RT.api('/api/jobs?limit=50')).filter(j => ['running', 'pending'].includes(j.status)).length },
+    pwreq: { label: 'Запити на скидання пароля', get: async () => (await RT.api('/api/password-requests')).length },
+  });
+  RT.counterOptions = () => [['', '— без цифри —'], ...Object.entries(RT.counters).filter(([, c]) => !c.app || !RT.enabledApps.length || RT.hasApp(c.app)).map(([k, c]) => [k, c.label])];
+  // значок з цифрою: <span data-badge="chat"></span> — заповнюється сам і оновлюється
+  RT.badgeHtml = key => key ? `<span class="uirt-badge" data-badge="${esc(key)}"></span>` : '';
+  const _bVal = {};
+  async function refreshBadges() {
+    const keys = [...new Set([...document.querySelectorAll('[data-badge]')].map(e => e.dataset.badge))];
+    await Promise.all(keys.map(async k => {
+      const c = RT.counters[k];
+      if (!c || (c.app && !RT.hasApp(c.app))) return;
+      try { _bVal[k] = await c.get(); } catch (e) { /* немає доступу — без цифри */ }
+    }));
+    paintBadges();
+  }
+  function paintBadges() {
+    // лише якщо змінилось — інакше спостерігач нижче ганяв би сам себе по колу
+    document.querySelectorAll('[data-badge]').forEach(e => {
+      const n = _bVal[e.dataset.badge];
+      const t = n ? String(n > 999 ? '999+' : n) : '';
+      if (e.textContent !== t) e.textContent = t;
+      const d = n ? '' : 'none';
+      if (e.style.display !== d) e.style.display = d;
+    });
+  }
+  RT.refreshBadges = refreshBadges;
+  RT.paintBadges = paintBadges;
+  let _bTimer = null;
+  RT.startBadges = () => {
+    if (_bTimer) return;
+    refreshBadges();
+    _bTimer = setInterval(refreshBadges, 20000);
+    let t = null;
+    new MutationObserver(() => { clearTimeout(t); t = setTimeout(paintBadges, 50); }).observe(document.body, { childList: true, subtree: true });
   };
 
   blocks.header = {
@@ -515,19 +570,37 @@
 
   function navLinks(ctx) {
     return ctx.pages.filter(pg => !pg.hidden).map(pg =>
-      `<a href="#/${esc(pg.id)}" data-page="${esc(pg.id)}" class="${pg.id === ctx.page.id ? 'on' : ''}">${pg.icon ? esc(pg.icon) + ' ' : ''}${esc(pg.title)}</a>`).join('');
+      `<a href="#/${esc(pg.id)}" data-page="${esc(pg.id)}" class="${pg.id === ctx.page.id ? 'on' : ''}">${pg.icon ? esc(pg.icon) + ' ' : ''}${esc(pg.title)}${RT.badgeHtml(pg.badge)}</a>`).join('');
   }
   function bindNav(el, ctx) {
     el.querySelectorAll('[data-page]').forEach(a => a.onclick = e => { e.preventDefault(); ctx.go(a.dataset.page); });
     el.querySelectorAll('[data-act=logout]').forEach(b => b.onclick = () => ctx.logout());
   }
 
+  // Меню: пункти — сторінки цього інтерфейсу (кожна з власною цифрою, якщо
+  // задати її у вкладці «Сторінки») плюс свої пункти з будь-якою дією.
   blocks.menu = {
     label: 'Меню', icon: '☰', group: 'layout',
-    props: [{ k: 'vertical', label: 'Вертикальне', type: 'bool' }],
+    props: [
+      { k: 'vertical', label: 'Вертикальне', type: 'bool' },
+      { k: 'pages', label: 'Показувати сторінки інтерфейсу', type: 'bool', def: true, hint: 'Цифру біля сторінки задаєш у вкладці «Сторінки» → «Цифра біля назви»' },
+      { k: 'items', label: 'Свої пункти', type: 'items', fields: [
+        { k: 'label', label: 'Напис', type: 'text', def: 'Пункт' },
+        { k: 'act', label: 'Що робить', type: 'action' },
+        { k: 'badge', label: 'Цифра біля напису', type: 'counter' },
+        { k: 'roles', label: 'Кому видно', type: 'roles' },
+      ], def: [] },
+      { k: 'mobile', label: 'На телефоні — згортати в кнопку ☰', type: 'bool', def: true },
+    ],
     render(el, p, ctx) {
-      el.innerHTML = `<nav class="uirt-nav ${p.vertical ? 'v' : ''}">${navLinks(ctx)}</nav>`;
+      const own = (p.items || []).filter(it => RT.canSee(it, ctx.role));
+      const html = (p.pages ? navLinks(ctx) : '') + own.map((it, i) => `<a href="#" data-own="${i}">${esc(it.label)}${RT.badgeHtml(it.badge)}</a>`).join('');
+      el.innerHTML = `${p.mobile ? '<button class="uirt-btn ghost uirt-burger" style="display:none">☰ Меню</button>' : ''}<nav class="uirt-nav ${p.vertical ? 'v' : ''} ${p.mobile ? 'uirt-collapsible' : ''}">${html}</nav>`;
       bindNav(el, ctx);
+      el.querySelectorAll('[data-own]').forEach(a => a.onclick = e => { e.preventDefault(); const it = own[+a.dataset.own]; RT.runAction(it.act, ctx, null, it.confirm); });
+      const bg = el.querySelector('.uirt-burger');
+      if (bg) bg.onclick = () => el.querySelector('nav').classList.toggle('open');
+      RT.paintBadges();
     },
   };
 
@@ -566,6 +639,7 @@
       { k: 'act', label: 'Що робить', type: 'action' },
       { k: 'confirm', label: 'Спитати перед виконанням (текст; порожньо — ні)', type: 'text' },
       { k: 'ghost', label: 'Контурна', type: 'bool' },
+      { k: 'badge', label: 'Цифра на кнопці', type: 'counter' },
       { k: 'align', label: 'Вирівнювання', type: 'select', options: [['left', 'Ліворуч'], ['center', 'По центру'], ['right', 'Праворуч']], def: 'left' },
     ],
     render(el, p, ctx) {
@@ -573,7 +647,7 @@
       let act = p.act;
       if (!act || !act.id) act = p.action === 'url' ? { id: 'url.open', args: { url: p.target, newtab: p.newtab } }
         : p.action === 'filter' ? { id: 'filter.reset' } : p.action === 'logout' ? { id: 'auth.logout' } : { id: 'page.go', args: { page: p.target } };
-      el.innerHTML = `<div style="text-align:${esc(p.align)}"><button class="uirt-btn ${p.ghost ? 'ghost' : ''}">${esc(p.label)}</button></div>`;
+      el.innerHTML = `<div style="text-align:${esc(p.align)}"><button class="uirt-btn ${p.ghost ? 'ghost' : ''}">${esc(p.label)}${RT.badgeHtml(p.badge)}</button></div>`;
       const b = el.querySelector('button');
       b.onclick = () => RT.runAction(act, ctx, b, p.confirm);
     },
@@ -596,21 +670,14 @@
 
   // Вкладки: кожна показує блоки іншої сторінки (сховай її з меню). Лічильник
   // біля назви — скільки чекає (як «Файли / Дублікати / Теги / Джерела»).
-  const TAB_COUNT = {
-    pending: async () => ((await RT.api('/api/pending?limit=1')) || {}).total || 0,
-    dups: async () => { const r = await RT.api('/api/duplicate-scan'); return (Array.isArray(r) ? r : (r.items || [])).length; },
-    tagsugg: async () => ((await RT.api('/api/tag-suggestions')).items || []).length,
-    sources: async () => (await RT.api('/api/apps/sourcefind/review')).length,
-    chat: async () => ((await RT.api('/api/chat/unread-count')) || {}).count || 0,
-  };
+  const TAB_COUNT = new Proxy({}, { get: (_, k) => RT.counters[k] && RT.counters[k].get });
   blocks.tabs = {
     label: 'Вкладки', icon: '🗂', group: 'layout',
     props: [
       { k: 'items', label: 'Вкладки', type: 'items', fields: [
         { k: 'label', label: 'Назва', type: 'text', def: 'Вкладка' },
         { k: 'page', label: 'Що показати — сторінка з блоками (сховай її з меню)', type: 'page' },
-        { k: 'count', label: 'Лічильник біля назви', type: 'select', def: '', options: [['', '—'], ['pending', 'На перевірку: файли'],
-          ['dups', 'Дублікати в архіві'], ['tagsugg', 'Запропоновані теги'], ['sources', 'Джерела на підтвердження'], ['chat', 'Непрочитані в чаті']] },
+        { k: 'count', label: 'Лічильник біля назви', type: 'counter' },
         { k: 'roles', label: 'Кому видно', type: 'roles' },
       ], def: [] },
       { k: 'look', label: 'Вигляд', type: 'select', options: [['pills', 'Кнопки'], ['line', 'Підкреслення']], def: 'line' },
@@ -644,6 +711,42 @@
         pg.blocks.filter(b => RT.canSee(b, ctx.role)).forEach(b => { const d = document.createElement('div'); tc.appendChild(d); RT.renderBlock(d, b, ctx); });
       };
       draw();
+    },
+  };
+
+  // Підкладка: рамка з фоном, усередину кладеш будь-які блоки (і інші підкладки)
+  blocks.group = {
+    label: 'Підкладка (група блоків)', icon: '▣', group: 'layout',
+    props: [
+      { k: 'title', label: 'Заголовок зверху (необов’язково)', type: 'text' },
+      { k: 'layout', label: 'Як класти блоки всередині', type: 'select', options: [['grid', 'Сіткою з 12 колонок (як сторінка)'], ['row', 'В ряд'], ['column', 'Стовпчиком']], def: 'grid' },
+      { k: 'align', label: 'Вирівнювання (в ряд / стовпчиком)', type: 'select', options: [['flex-start', 'На початку'], ['center', 'По центру'], ['flex-end', 'В кінці'], ['space-between', 'Розподілити']], def: 'flex-start' },
+      { k: 'gap', label: 'Відступ між блоками, px', type: 'number', def: 12 },
+      { k: 'pad', label: 'Внутрішній відступ, px', type: 'number', def: 16 },
+      { k: 'bg', label: 'Колір фону (порожньо — як картка теми; «none» — без фону)', type: 'text' },
+      { k: 'sticky', label: 'Прилипає згори при прокрутці', type: 'bool' },
+    ],
+    render(el, p, ctx, b) {
+      const kids = (b && b.children) || [];
+      const bg = p.bg === 'none' ? 'transparent' : (p.bg || 'var(--u-panel)');
+      el.style.background = bg;
+      el.style.borderRadius = 'var(--u-radius)';
+      el.style.padding = (+p.pad || 0) + 'px';
+      if (p.bg !== 'none') el.style.border = '1px solid var(--u-border)';
+      if (p.sticky) { el.style.position = 'sticky'; el.style.top = '0'; el.style.zIndex = '20'; }
+      el.innerHTML = (p.title ? `<div style="font-weight:700;margin-bottom:10px">${esc(p.title)}</div>` : '') + '<div class="uirt-gin"></div>';
+      const box = el.querySelector('.uirt-gin');
+      const gap = (+p.gap || 0) + 'px';
+      if (p.layout === 'row' || p.layout === 'column') box.style.cssText = `display:flex;flex-wrap:wrap;gap:${gap};flex-direction:${p.layout};justify-content:${p.align};align-items:${p.layout === 'row' ? 'center' : 'stretch'}`;
+      else box.style.cssText = `display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:${gap};align-items:start`;
+      box.dataset.flex = p.layout === 'row' || p.layout === 'column' ? '1' : '';
+      if (ctx.editing && ctx.editChildren) { ctx.editChildren(box, b); return; }
+      kids.filter(k => RT.canSee(k, ctx.role)).forEach(k => {
+        const d = document.createElement('div');
+        box.appendChild(d);
+        RT.renderBlock(d, k, ctx);
+        if (box.dataset.flex) { d.style.gridColumn = ''; if (p.layout === 'row' && +k.cols < 12) d.style.flex = `0 1 calc(${(+k.cols / 12) * 100}% - ${gap})`; }
+      });
     },
   };
 
@@ -1019,13 +1122,13 @@
         if (!items.length) return;
         oneIdx = ((i % items.length) + items.length) % items.length;
         const it = items[oneIdx], H = Math.max(30, Math.min(95, +p.height || 70));
-        one.innerHTML = `<div style="position:relative;background:#07080b;border-radius:16px;overflow:hidden;color:#fff;isolation:isolate">
+        one.innerHTML = `<div style="position:relative;background:#07080b;border-radius:16px;overflow:hidden;color:#fff;isolation:isolate;display:flex;flex-direction:column;height:${H}vh;min-height:320px">
           <div class="bd1" style="position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(28px) brightness(.45) saturate(1.1);opacity:0;transition:opacity .35s;z-index:-1;pointer-events:none"></div>
           <div style="position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.5);padding:2px 10px;border-radius:99px;font-size:.8em;z-index:2">${oneIdx + 1} / ${items.length.toLocaleString('uk-UA')}${S.pool ? ' · 📖 ' + esc(S.pool) : ''}</div>
-          <div class="st1" style="height:${H}vh;display:flex;align-items:center;justify-content:center;position:relative;padding:14px"><span class="uirt-muted">Завантаження…</span></div>
-          <button class="nav" data-d="-1" style="position:absolute;left:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">‹</button>
-          <button class="nav" data-d="1" style="position:absolute;right:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">›</button>
-          <div class="bar1" style="padding:10px 14px;display:flex;gap:6px"></div></div>`;
+          <div class="st1" style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;padding:14px 64px"><span class="uirt-muted">Завантаження…</span></div>
+          <button class="nav" data-d="-1" style="position:absolute;left:8px;top:calc(40% - 40px);z-index:3;background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">‹</button>
+          <button class="nav" data-d="1" style="position:absolute;right:8px;top:calc(40% - 40px);z-index:3;background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">›</button>
+          <div class="bar1" style="padding:10px 14px;display:flex;gap:6px;flex-shrink:0;max-height:48%;overflow:auto"></div></div>`;
         one.querySelectorAll('[data-d]').forEach(b => b.onclick = () => showOne(oneIdx + +b.dataset.d));
         const stage = one.querySelector('.st1'), info = one.querySelector('.bar1');
         let m = {};
@@ -1201,9 +1304,7 @@
       };
 
       const sorted = () => {
-        const q = S.q.toLowerCase();
-        const f = files.filter(x => !q || x.name.toLowerCase().includes(q));
-        const d = folders.filter(x => !q || x.name.toLowerCase().includes(q));
+        const f = files.slice(), d = folders.slice();
         const by = { name: (a, b) => a.name.localeCompare(b.name), date: (a, b) => (b.mtime || 0) - (a.mtime || 0), size: (a, b) => (b.size || 0) - (a.size || 0) }[S.sort];
         return { f: f.sort(by), d: d.sort((a, b) => a.name.localeCompare(b.name)) };
       };
@@ -1214,12 +1315,14 @@
         let archives = [];
         if (p.tbSource) archives = await RT.cached('ext-archives', () => RT.api('/api/external-archives')).catch(() => []);
         let favs = [];
-        if (p.tbFavs && local) favs = await RT.api('/api/fav-folders').catch(() => []);
+        if (p.tbFavs) favs = await RT.api('/api/fav-folders').catch(() => []);
         const rel = S.path.slice(root.length).replace(/^\//, ''), parts = rel ? rel.split('/') : [];
         let acc = root;
         const crumbs = p.crumbs ? `<div class="uirt-crumbs"><a data-go="${esc(root)}">🏠 ${esc(root || 'Архів')}</a>` +
           parts.map(x => { acc = (acc ? acc + '/' : '') + x; return ` / <a data-go="${esc(acc)}">${esc(x)}</a>`; }).join('') + '</div>' : '';
-        const isFav = favs.some(x => (x.path || x.rel_path) === S.path);
+        const favKey = x => (x.source || 'local') + ':' + (x.rel_path || x.path || '');
+        const favSet = new Set(favs.map(favKey));
+        const isFav = favSet.has(S.source + ':' + S.path);
         const tile = +p.tile ? `style="--tile:${+p.tile}px"` : '';
         const selMode = S.sel.size > 0;
         el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
@@ -1227,12 +1330,16 @@
             ${p.tbView ? `<input class="uirt-input" data-q placeholder="Пошук у теці…" value="${esc(S.q)}" style="width:180px">
               <select class="uirt-input" data-sort style="width:auto"><option value="name">За назвою</option><option value="date">Нові спершу</option><option value="size">Більші спершу</option></select>
               <button class="uirt-btn ghost" data-view title="Плитки / список">${S.view === 'grid' ? '☰' : '▦'}</button>` : ''}
-            ${p.tbFavs && local && S.path ? `<button class="uirt-btn ghost" data-favthis title="Улюблена тека">${isFav ? '★' : '☆'}</button>` : ''}
+            ${p.tbFavs && S.path ? `<button class="uirt-btn ghost" data-favthis title="Додати цю теку в улюблені / прибрати">${isFav ? '★ В улюблених' : '☆ В улюблені'}</button>` : ''}
+            ${p.tbFavs ? `<button class="uirt-btn ${S.showFavs ? '' : 'ghost'}" data-favs title="Показати улюблені теки">★ Улюблені${favs.length ? ' (' + favs.length + ')' : ''}</button>` : ''}
             ${p.tbShare && local && S.path ? '<button class="uirt-btn ghost" data-share>🔗 Поділитися текою</button>' : ''}
             ${p.tbShare && local ? '<button class="uirt-btn ghost" data-shares>Мої посилання</button>' : ''}
             ${p.tbManage && mod && local ? `<button class="uirt-btn ghost" data-mk>＋ Тека</button><label class="uirt-btn ghost" style="cursor:pointer">⬆ Завантажити сюди<input type="file" multiple hidden data-up></label>
               <button class="uirt-btn ghost" data-all>Виділити все</button>` : ''}</div>
-          ${p.tbFavs && local && favs.length ? `<div class="uirt-chips">${favs.map(x => `<span class="uirt-chip" data-go="${esc(x.path || x.rel_path)}">★ ${esc(x.label || x.path || x.rel_path)}</span>`).join('')}</div>` : ''}
+          ${p.tbFavs && S.showFavs ? `<div class="uirt-card" style="margin-bottom:10px"><b>★ Улюблені теки</b>
+            ${favs.length ? `<div class="uirt-grid" style="margin-top:8px">${favs.map((x, i) => `<div class="uirt-folder" data-fv="${i}"><span class="i">⭐</span>${esc((x.rel_path || '').split('/').pop() || x.rel_path)}
+              <span class="uirt-muted" style="font-size:.75em">${esc(x.source === 'local' || !x.source ? '' : '🔗 ' + (x.label || x.source))}${esc((x.rel_path || '').includes('/') ? ' ' + x.rel_path : '')}</span></div>`).join('')}</div>`
+              : '<div class="uirt-muted" style="margin-top:6px">Поки порожньо — натисни ☆ на теці</div>'}</div>` : ''}
           ${selMode ? `<div class="uirt-card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-color:var(--u-accent)">
             <b>Виділено: ${S.sel.size}</b><button class="uirt-btn" data-mv>↪ Перенести…</button><button class="uirt-btn" data-del style="background:#c0392b">🗑 Видалити</button>
             <button class="uirt-btn ghost" data-clr>Зняти виділення</button><span class="uirt-muted" style="font-size:.82em">Shift — виділити підряд</span></div>` : ''}
@@ -1244,7 +1351,7 @@
             const extra = (p.tbExclude && adm && local && !S.path ? `<b data-ex="${esc(x.name)}" title="${ex ? 'Повернути в сканування' : 'Виключити зі сканування'}" style="cursor:pointer">${ex ? '🚫' : '👁'}</b>` : '');
             return S.view === 'list'
               ? `<div class="row ${on ? 'on' : ''}" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}"><span>📁 ${esc(x.name)}${ex ? ' <span class="uirt-muted">(не сканується)</span>' : ''}</span>${extra}</div>`
-              : `<div class="uirt-folder" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}" style="${on ? 'outline:3px solid var(--u-accent)' : ''}${ex ? ';opacity:.5' : ''}"><span class="i">📁</span>${esc(x.name)}${extra}</div>`;
+              : `<div class="uirt-folder" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}" style="position:relative;${on ? 'outline:3px solid var(--u-accent)' : ''}${ex ? ';opacity:.5' : ''}">${p.tbFavs ? `<b data-ff="${esc(x.name)}" title="В улюблені" style="position:absolute;top:6px;right:8px;cursor:pointer;font-size:1.1em">${favSet.has(S.source + ':' + join(x.name)) ? '★' : '☆'}</b>` : ''}<span class="i">📁</span>${esc(x.name)}${extra}</div>`;
           }).join('')}
           ${f.map((x, i) => {
             const key = 'f:' + join(x.name), on = S.sel.has(key), n = d.length + i;
@@ -1260,11 +1367,32 @@
         if (srcSel) { srcSel.value = S.source; srcSel.onchange = () => { S.source = srcSel.value; S.path = ''; load(); }; }
         const sortSel = el.querySelector('[data-sort]');
         if (sortSel) { sortSel.value = S.sort; sortSel.onchange = () => { S.sort = sortSel.value; draw(); }; }
+        // пошук у теці — одразу, без Enter; не перемальовує (фокус лишається)
         const q = el.querySelector('[data-q]');
-        if (q) q.onchange = () => { S.q = q.value; draw(); };
+        if (q) {
+          q.oninput = () => {
+            S.q = q.value;
+            const s = S.q.toLowerCase();
+            el.querySelectorAll('[data-dir], [data-file]').forEach(n => {
+              const name = n.dataset.dir || (f[+n.dataset.file] || {}).name || '';
+              n.style.display = !s || name.toLowerCase().includes(s) ? '' : 'none';
+            });
+          };
+          if (S.q) q.oninput();
+        }
+        el.querySelectorAll('[data-ff]').forEach(b => b.onclick = async e => {
+          e.stopPropagation();
+          try { await RT.api('/api/fav-folders', { method: 'POST', body: { path: join(b.dataset.ff), source: S.source } }); draw(); } catch (x) { RT.toast(x.message, true); }
+        });
+        el.querySelectorAll('[data-fv]').forEach(n => n.onclick = () => {
+          const x = favs[+n.dataset.fv];
+          S.source = x.source || 'local'; S.path = x.rel_path || ''; S.showFavs = false; S.q = ''; load();
+        });
+        const fvb = el.querySelector('[data-favs]');
+        if (fvb) fvb.onclick = () => { S.showFavs = !S.showFavs; draw(); };
         const on = (sel, fn) => { const b = el.querySelector(sel); if (b) b.onclick = fn; };
         on('[data-view]', () => { S.view = S.view === 'grid' ? 'list' : 'grid'; draw(); });
-        el.querySelectorAll('[data-go]').forEach(a => a.onclick = () => { S.path = a.dataset.go; load(); });
+        el.querySelectorAll('[data-go]').forEach(a => a.onclick = () => { S.path = a.dataset.go; S.q = ''; load(); });
         // клік: відкрити / з виділенням — виділити (Shift — підряд)
         const items = [...el.querySelectorAll('[data-n]')];
         const toggle = (node, e) => {
@@ -1279,7 +1407,7 @@
         el.querySelectorAll('[data-dir]').forEach(a => a.onclick = e => {
           if (e.target.dataset.ex) return;
           if (p.tbManage && mod && local && (S.sel.size || e.shiftKey || e.ctrlKey || e.metaKey)) { toggle(a, e); return; }
-          S.path = join(a.dataset.dir); load();
+          S.path = join(a.dataset.dir); S.q = ''; load();
         });
         const viewItems = f.map(x => (x.id && local ? { gallery: x.id } : { path: join(x.name), ...(local ? {} : { url: api('file', join(x.name)) }) }));
         el.querySelectorAll('[data-file]').forEach(a => a.onclick = e => {
@@ -1293,7 +1421,7 @@
           if (exclude && !confirm(`Виключити «${name}» зі сканування? Файли лишаються на диску, просто архів їх не індексує.`)) return;
           try { await RT.api('/api/catalog/toggle-exclude', { method: 'POST', body: { folder: name, exclude } }); load(); } catch (x) { RT.toast(x.message, true); }
         });
-        on('[data-favthis]', async () => { try { await RT.api('/api/fav-folders', { method: 'POST', body: { path: S.path, source: 'local' } }); draw(); } catch (e) { RT.toast(e.message, true); } });
+        on('[data-favthis]', async () => { try { await RT.api('/api/fav-folders', { method: 'POST', body: { path: S.path, source: S.source } }); draw(); } catch (e) { RT.toast(e.message, true); } });
         on('[data-share]', async () => {
           try { const r = await RT.api('/api/shares', { method: 'POST', body: { folder: S.path } }); try { await navigator.clipboard.writeText(r.url); RT.toast('🔗 Посилання на теку скопійовано'); } catch (e) { prompt('Публічне посилання:', r.url); } }
           catch (e) { RT.toast(e.message, true); }
@@ -2235,7 +2363,8 @@
     l.pages.forEach((pg, i) => {
       pg.id = pg.id || ('p' + i); pg.title = pg.title || pg.id;
       pg.blocks = (pg.blocks || []).filter(b => b && b.type);
-      pg.blocks.forEach(b => { b.id = b.id || RT.uid(); b.props = b.props || {}; b.cols = b.cols || 12; });
+      const fix = list => list.forEach(b => { b.id = b.id || RT.uid(); b.props = b.props || {}; b.cols = b.cols || 12; if (b.children) fix(b.children = b.children.filter(x => x && x.type)); });
+      fix(pg.blocks);
     });
     return l;
   };
@@ -2268,7 +2397,7 @@
       return;
     }
     try {
-      const r = d.render(el, RT.blockProps(b), ctx);
+      const r = d.render(el, RT.blockProps(b), ctx, b);
       if (r && typeof r.then === 'function') {
         r.then(c => { if (typeof c === 'function') el._cleanup = c; })
           .catch(e => el.insertAdjacentHTML('beforeend', `<div class="uirt-err">${esc(e.message)}</div>`));
@@ -2359,5 +2488,6 @@
     }
     window.addEventListener('hashchange', route);
     route();
+    RT.startBadges();
   };
 })();
