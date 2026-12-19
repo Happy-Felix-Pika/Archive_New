@@ -2116,9 +2116,11 @@
     props: [
       { k: 'add', label: 'Форма «Підключити архів»', type: 'bool', def: true },
       { k: 'status', label: 'Перевіряти, чи на зв’язку', type: 'bool', def: true },
+      { k: 'access', label: 'Кнопка 🔑 «Хто бачить цей архів»', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
       if (only(el, ctx, ADM)) return;
+      const me = (ctx.user || {}).user_id;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/external-archives'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
@@ -2127,9 +2129,11 @@
             <input class="uirt-input" data-f="access_key" placeholder="Ключ доступу від того архіву" style="flex:1;min-width:200px"><input class="uirt-input" data-f="my_identity" placeholder="Твій нік для чату (необов’язково)" style="width:200px">
             <button class="uirt-btn">＋ Підключити</button></form>` : '') +
           '<div style="display:flex;flex-direction:column;gap:6px">' + (rows.map(a => `<div class="uirt-card" data-a="${esc(a.id)}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
-            <div style="flex:1;min-width:0"><b>${esc(a.label)}</b> <span class="sts"></span><div class="uirt-muted" style="font-size:.82em">${esc(a.base_url)}${a.my_identity ? ' · ти: ' + esc(a.my_identity) : ''}</div></div>
+            <div style="flex:1;min-width:0"><b>${esc(a.label)}</b>${a.added_by_user_id !== me ? ' <span class="uirt-muted" style="font-size:.8em">(дав доступ хтось інший)</span>' : ''} <span class="sts"></span><div class="uirt-muted" style="font-size:.82em">${esc(a.base_url)}${a.my_identity ? ' · ти: ' + esc(a.my_identity) : ''}</div></div>
             <label style="display:flex;gap:4px;align-items:center;font-size:.85em" title="Показувати його арти разом зі своїми"><input type="checkbox" data-comb ${a.include_in_combined ? 'checked' : ''}> у спільній стрічці</label>
-            <button class="uirt-btn ghost" data-del>✕</button></div>`).join('') || '<span class="uirt-muted">Жодного архіву не підключено</span>') + '</div>';
+            ${p.access !== false && a.added_by_user_id === me ? '<button class="uirt-btn ghost" data-acc title="Хто бачить цей архів">🔑 Хто бачить</button>' : ''}
+            ${a.added_by_user_id === me ? '<button class="uirt-btn ghost" data-del>✕</button>' : ''}
+            <div data-accbox style="display:none;flex-basis:100%"></div></div>`).join('') || '<span class="uirt-muted">Жодного архіву не підключено</span>') + '</div>';
         const fm = el.querySelector('form');
         if (fm) fm.onsubmit = async e => {
           e.preventDefault();
@@ -2140,7 +2144,27 @@
         el.querySelectorAll('[data-a]').forEach(c => {
           const id = c.dataset.a;
           c.querySelector('[data-comb]').onchange = e => RT.api(`/api/external-archives/${id}/toggle-combined`, { method: 'POST', body: { enabled: e.target.checked } }).catch(x => alert(x.message));
-          c.querySelector('[data-del]').onclick = async () => { if (confirm('Відключити цей архів?')) { await RT.api(`/api/external-archives/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
+          const acc = c.querySelector('[data-acc]'), box = c.querySelector('[data-accbox]');
+          if (acc) acc.onclick = async () => {
+            if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+            box.style.display = ''; box.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
+            try {
+              const [users, ac] = await Promise.all([RT.api('/api/users/list'), RT.api(`/api/external-archives/${id}/access`)]);
+              const granted = new Set(ac.granted_user_ids || []);
+              box.innerHTML = `<div class="uirt-muted" style="font-size:.82em;margin:6px 0">Хто бачить цей архів (галочка — бачить):</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">${users.map(u => `<label class="uirt-chip" style="cursor:pointer;gap:6px"><input type="checkbox" data-uid="${u.id}" ${granted.has(u.id) ? 'checked' : ''} ${u.id === me ? 'disabled' : ''}> ${esc(u.display_name || u.email)}${u.id === me ? ' (ти)' : ''}</label>`).join('')}</div>`;
+              box.querySelectorAll('[data-uid]').forEach(cb => cb.onchange = async () => {
+                const uid = +cb.dataset.uid;
+                try {
+                  if (cb.checked) await RT.api(`/api/external-archives/${id}/access`, { method: 'POST', body: { user_id: uid } });
+                  else await RT.api(`/api/external-archives/${id}/access/${uid}`, { method: 'DELETE' });
+                  RT.toast(cb.checked ? 'Доступ надано' : 'Доступ забрано');
+                } catch (x) { cb.checked = !cb.checked; RT.toast(x.message, true); }
+              });
+            } catch (x) { box.innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; }
+          };
+          const dl = c.querySelector('[data-del]');
+          if (dl) dl.onclick = async () => { if (confirm('Відключити цей архів?')) { await RT.api(`/api/external-archives/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
           if (p.status && !ctx.editing) RT.api(`/api/external-archives/${id}/status`).then(s => {
             c.querySelector('.sts').innerHTML = s && (s.active || s.ok) ? '<span style="color:#3ccf8e">● на зв’язку</span>' : `<span class="uirt-err">● ${esc((s && s.error) || 'недоступний')}</span>`;
           }).catch(x => { c.querySelector('.sts').innerHTML = `<span class="uirt-err">● ${esc(x.message)}</span>`; });
