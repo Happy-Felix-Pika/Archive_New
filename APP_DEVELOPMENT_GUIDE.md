@@ -941,3 +941,25 @@ curl -b cookies.txt http://localhost:5000/api/jobs
 - Спільне від ядра: `/i18n.js` (переклади), `/static/icons/…`, `/manifest.webmanifest`,
   `/sw.js`, і всі `/api/…` — ті самі, що використовує стандартний інтерфейс.
 - API для вибору: `GET /api/ui/state`, `POST /api/ui/activate {"id": "..."}` (адмін).
+
+### Конструктор інтерфейсу (`ui-builder`)
+
+Застосунок `ui-builder` — візуальний редактор (`/apps/ui-builder/editor/index.html`,
+вхід також з «інтерфейсу немає» і з меню адміна). Збирає інтерфейс з блоків і
+зберігає його як звичайний UI-застосунок:
+
+- зібране лежить у `<тека налаштувань>/ui-apps/<id>/` (у Docker — `/data/ui-apps`),
+  а не в `apps/installed`: тека образу переписується при оновленні;
+- ядро знаходить ці теки так само, як `apps/installed` (лише `type: "ui"`, без backend);
+- `ui/layout.json` — сторінки, блоки, тема, свій CSS/JS; `ui/runtime.js` — копія
+  рушія блоків (`apps/installed/ui-builder/runtime/runtime.js`), оновлюється на кожному старті;
+- блок — запис `UIRT.blocks.<type> = {label, icon, group, props:[...], render(el, p, ctx)}`;
+  той самий опис дає палітру й панель властивостей у редакторі. Свій блок можна
+  оголосити у вкладці «Код → Свій JS».
+
+API (лише адмін): `GET /api/apps/ui-builder/list`, `GET .../load/<id>`,
+`POST .../save {id?, new, name, description, layout, activate}`,
+`POST .../activate/<id>`, `POST .../delete/<id>`.
+
+`/ui/<id>` відкриває будь-який увімкнений інтерфейс, не роблячи його активним
+(напр. стандартний з налаштуваннями, поки активний свій).

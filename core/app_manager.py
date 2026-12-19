@@ -27,6 +27,13 @@ APPS_DIR = os.environ.get("ARCHIVE_APPS_DIR") or os.path.join(
 
 REQUIRED_FIELDS = ("id", "name", "version", "core_api_version", "min_core_version")
 
+# Інтерфейси, зібрані в конструкторі, живуть поруч із налаштуваннями (у /data
+# в Docker), а не в apps/installed: тека образу переписується при кожному
+# оновленні, і зроблене людиною зникло б.
+def user_ui_dir() -> str:
+    from core.paths import CONFIG_FILE
+    return os.path.join(os.path.dirname(os.path.abspath(CONFIG_FILE)), "ui-apps")
+
 
 def _ver(s) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", str(s or "0")))
@@ -36,6 +43,10 @@ class AppManager:
     def __init__(self):
         self.apps = {}       # id -> {"manifest":.., "module":.., "status":.., "error":..}
         self._recorded = {}  # id -> (status, error), записане під час цього завантаження
+        self.dirs = {}       # id -> тека застосунку (apps/installed/<id> або ui-apps/<id>)
+
+    def app_dir(self, app_id) -> str:
+        return self.dirs.get(app_id) or os.path.join(APPS_DIR, app_id)
 
     # ── читання й перевірка ──────────────────────────────────
 
@@ -59,7 +70,46 @@ class AppManager:
                              "incompatible", problem)
                 continue
             found[manifest["id"]] = manifest
+            self.dirs[manifest["id"]] = os.path.join(APPS_DIR, name)
+        # інтерфейси з конструктора (лише type: "ui", без backend)
+        udir = user_ui_dir()
+        if os.path.isdir(udir):
+            for name in sorted(os.listdir(udir)):
+                m = self._read_user_ui(name)
+                if m and m["id"] not in found:
+                    found[m["id"]] = m
+                    self.dirs[m["id"]] = os.path.join(udir, name)
         return found
+
+    def _read_user_ui(self, name):
+        mpath = os.path.join(user_ui_dir(), name, "manifest.json")
+        if not os.path.isfile(mpath):
+            return None
+        try:
+            with open(mpath, encoding="utf-8") as f:
+                m = json.load(f)
+        except Exception as e:
+            self._record(name, "0", "error", f"Некоректний manifest.json: {e}")
+            return None
+        if m.get("type") != "ui" or self._validate(m, name):
+            return None
+        return m
+
+    def register_user_ui(self, name, enabled=False):
+        """Щойно збережений у конструкторі інтерфейс — без перезапуску."""
+        m = self._read_user_ui(name)
+        if not m:
+            return False
+        self.dirs[m["id"]] = os.path.join(user_ui_dir(), name)
+        prev = self.apps.get(m["id"], {}).get("status")
+        status = "enabled" if enabled or prev == "enabled" else (prev or "disabled")
+        self.apps[m["id"]] = {"manifest": m, "module": None, "status": status, "error": None}
+        self._record(m["id"], m["version"], status, None)
+        return True
+
+    def forget_user_ui(self, app_id):
+        self.apps.pop(app_id, None)
+        self.dirs.pop(app_id, None)
 
     def _validate(self, m: dict, dirname: str) -> str | None:
         for field in REQUIRED_FIELDS:
@@ -340,8 +390,9 @@ class AppManager:
         if not a:
             return None
         entry = ((a["manifest"].get("ui") or {}).get("entry") or "index.html").lstrip("/")
-        path = os.path.normpath(os.path.join(APPS_DIR, app_id, entry))
-        return path if path.startswith(os.path.join(APPS_DIR, app_id)) else None
+        base = self.app_dir(app_id)
+        path = os.path.normpath(os.path.join(base, entry))
+        return path if path.startswith(base) else None
 
     # ── інтерфейс ────────────────────────────────────────────
 

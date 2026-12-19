@@ -127,6 +127,20 @@ def create_app() -> Flask:
             return resp
         return send_from_directory(os.path.join(BASE_DIR, "static"), "no-ui.html")
 
+    @app.route("/ui/<app_id>/")
+    @app.route("/ui/<app_id>")
+    def ui_open(app_id):
+        """Відкрити конкретний увімкнений інтерфейс, не роблячи його активним
+        (напр. адміну — стандартний з налаштуваннями, поки активний свій)."""
+        from core.app_manager import manager
+        a = manager.apps.get(app_id)
+        path = manager.ui_entry_path(app_id) if a and a["status"] == "enabled" else None
+        if not path or not os.path.isfile(path):
+            return send_from_directory(os.path.join(BASE_DIR, "static"), "no-ui.html")
+        resp = send_from_directory(os.path.dirname(path), os.path.basename(path))
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
     @app.route("/ui-select")
     def ui_select():
         """Аварійний вихід: вибір інтерфейсу без самого інтерфейсу (напр. якщо свій зламався)."""

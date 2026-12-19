@@ -49,7 +49,7 @@ def app_static(app_id, filename):
     """
     if app_id not in manager.apps:
         return jsonify({"error": "Немає такого застосунку"}), 404
-    return send_from_directory(os.path.join(APPS_DIR, app_id), filename)
+    return send_from_directory(manager.app_dir(app_id), filename)
 
 
 # ── Інтерфейси (застосунки type: "ui") ──────────────────────────────────
@@ -69,7 +69,9 @@ def api_ui_state():
             is_admin = bool(u and u.get("is_admin"))
         except Exception:
             pass
-    out = {"logged_in": bool(uid), "is_admin": is_admin, "active": manager.active_ui()}
+    b = manager.apps.get("ui-builder")
+    out = {"logged_in": bool(uid), "is_admin": is_admin, "active": manager.active_ui(),
+           "builder": bool(b and b["status"] == "enabled")}
     if is_admin:
         out["apps"] = [{"id": a, "name": manager.apps[a]["manifest"].get("name", a),
                         "description": manager.apps[a]["manifest"].get("description", ""),
