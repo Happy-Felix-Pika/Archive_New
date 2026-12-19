@@ -1,6 +1,10 @@
 :root{--e-bg:#0d0f14;--e-panel:#151821;--e-p2:#1c2030;--e-text:#e6e7ee;--e-muted:#8a90a3;--e-acc:#7c5cff;--e-border:#262b3a}
 *{box-sizing:border-box}
-body{margin:0;background:var(--e-bg);color:var(--e-text);font:14px system-ui,-apple-system,"Segoe UI",sans-serif;height:100vh;overflow:hidden}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--e-bg);color:var(--e-text);font:14px system-ui,-apple-system,"Segoe UI",sans-serif}
+/* Редактор прибитий до вікна: що б не прокрутилось усередині (iframe, фокус,
+   scrollIntoView), верхня панель і бічні лишаються на місці. */
+#uib{position:fixed;inset:0;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
 .uib-btn{text-decoration:none;color:var(--e-text);display:inline-flex;align-items:center;background:var(--e-p2);border:1px solid var(--e-border);border-radius:8px;padding:6px 11px;cursor:pointer;white-space:nowrap}
 .uib-btn:hover{border-color:var(--e-acc)}
