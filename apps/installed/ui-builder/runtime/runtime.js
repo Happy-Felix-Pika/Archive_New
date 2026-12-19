@@ -1809,7 +1809,7 @@
     return true;
   };
   const dt = s => { try { return new Date(s).toLocaleString(); } catch (e) { return s || ''; } };
-  const sz = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.round((n || 0) / 1024) + ' КБ';
+  const sz = n => n > 1073741824 ? (n / 1073741824).toFixed(2) + ' ГБ' : n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.round((n || 0) / 1024) + ' КБ';
   const busy = async (btn, fn) => {
     btn.disabled = true;
     const t = btn.textContent;
@@ -1888,7 +1888,10 @@
             batches[r.folder_batch].n++; batches[r.folder_batch].size += r.size_bytes || 0;
           } else items.push(r);
         });
-        el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b>${rows.length ? rows.length + ' у кошику' : ''}</b>
+        // скільки місця звільниться: лише файли, що справді лежать на диску
+        let free = rows.filter(r => !r.missing).reduce((a, r) => a + (+r.size_bytes || 0), 0);
+        el.innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><b>${rows.length ? rows.length + ' у кошику' : ''}</b>
+            ${rows.length ? `<span class="uirt-chip" data-free title="Стільки місця на диску звільнить очищення кошика">💾 звільнить ${sz(free)}</span>` : ''}
             ${p.empty && adm && rows.length ? '<button class="uirt-btn ghost" data-empty style="margin-left:auto">🗑 Очистити кошик</button>' : ''}</div>` +
           (items.length ? '<div style="display:flex;flex-direction:column;gap:6px">' + items.map((r, i) => `<div class="uirt-card" data-i="${i}" style="display:flex;gap:12px;align-items:center;padding:8px 12px">
             ${r.batch ? '<span style="font-size:1.8em">📁</span>' : p.thumb ? `<img src="/api/trash/${r.id}/thumb" loading="lazy" style="width:52px;height:52px;object-fit:cover;border-radius:6px;background:var(--u-border)">` : ''}
@@ -1903,9 +1906,12 @@
           const base = r.batch ? `/api/trash/folder/${encodeURIComponent(r.batch)}` : `/api/trash/${r.id}`;
           await RT.api(del ? base : base + '/restore', { method: del ? 'DELETE' : 'POST' });
           c.remove();
+          free -= r.batch ? r.size : (r.missing ? 0 : (+r.size_bytes || 0));
+          const fe = el.querySelector('[data-free]');
+          if (fe) fe.textContent = '💾 звільнить ' + sz(Math.max(0, free));
         })));
         const e = el.querySelector('[data-empty]');
-        if (e) e.onclick = () => { if (confirm('Очистити кошик? Усе в ньому буде видалено назавжди.')) busy(e, async () => { await RT.api('/api/trash/empty', { method: 'POST' }); load(); }); };
+        if (e) e.onclick = () => { if (confirm(`Очистити кошик? Усе в ньому буде видалено назавжди — звільниться ${sz(free)}.`)) busy(e, async () => { await RT.api('/api/trash/empty', { method: 'POST' }); load(); }); };
       };
       load();
     },

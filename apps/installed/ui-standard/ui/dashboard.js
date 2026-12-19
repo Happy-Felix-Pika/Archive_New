@@ -7419,10 +7419,13 @@ async function loadTrashPage() {
 
   const items = _trashItems;
   document.getElementById('btn-trash-empty').style.display = items.length ? '' : 'none';
-  const total = items.reduce((s, x) => s + (Number(x.size_bytes) || 0), 0);
+  // скільки місця звільнить очищення: лише файли, що справді лежать на диску (+ загублені в .trash)
+  const total = items.filter(x => !x.missing).reduce((s, x) => s + (Number(x.size_bytes) || 0), 0)
+    + _trashOrphans.reduce((s, x) => s + (Number(x.size_bytes) || 0), 0);
   const missing = items.filter(x => x.missing).length;
-  document.getElementById('trash-summary').textContent =
-    items.length ? `${items.length} файлів · ${fmtBytes(total)}${missing ? ` · без файлу на диску: ${missing}` : ''}` : '';
+  _trashFree = total;
+  document.getElementById('trash-summary').innerHTML =
+    items.length || _trashOrphans.length ? `${items.length} файлів · <b style="color:var(--text)">звільнить ${fmtBytes(total)}</b>${missing ? ` · без файлу на диску: ${missing}` : ''}` : '';
 
   let html = '';
   if (_trashOrphans.length) {
@@ -7518,8 +7521,9 @@ async function trashPurge(id) {
   _trashDrop(id);
 }
 
+let _trashFree = 0;
 async function trashEmpty() {
-  if (!confirm(`Очистити кошик? Усі ${_trashItems.length} файлів буде видалено назавжди.`)) return;
+  if (!confirm(`Очистити кошик? Усі ${_trashItems.length} файлів буде видалено назавжди — звільниться ${fmtBytes(_trashFree)}.`)) return;
   const r = await fetch(`${API}/api/trash/empty`, {method:'POST', credentials:'include'});
   const j = await r.json().catch(() => ({}));
   if (j.failed) toast(`Видалено: ${j.removed ?? 0}, не вдалося: ${j.failed} (див. лог)`, 'err');
