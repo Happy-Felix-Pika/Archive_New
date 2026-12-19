@@ -10,6 +10,7 @@
   "permissions": ["database", "users"],
   "backend": "backend",
   "table_prefix": "chat_",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [
     {"id": "chat", "label": {"uk": "Чат", "ru": "Чат", "en": "Chat"},
      "icon": "💬", "order": 40, "page_id": "chat"}

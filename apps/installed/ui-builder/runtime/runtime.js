@@ -198,7 +198,7 @@
         // адреса без розширення (напр. файл з черги) — пробуємо як картинку, не вийшло — як відео
         stage.innerHTML = `<img class="media" src="${esc(it.url)}" alt="">`;
         stage.querySelector('img').onerror = () => { stage.innerHTML = `<video class="media" src="${esc(it.url)}" controls autoplay loop></video>`; };
-        bar.innerHTML += ` <a href="${esc(it.url)}" download style="margin-left:auto">⬇ завантажити</a>`;
+        bar.innerHTML += (it.post ? ` <a href="${esc(it.post)}" target="_blank" rel="noopener">↗ пост</a>` : '') + ` <a href="${esc(it.url)}" download style="margin-left:auto">⬇ завантажити</a>`;
       } else if (it.path) {
         const src = '/api/catalog/file?path=' + encodeURIComponent(it.path);
         stage.innerHTML = VIDEO.test(it.path) ? `<video class="media" src="${src}" controls autoplay loop></video>`
