@@ -36,6 +36,7 @@
       { k: 'newChat', label: 'Кнопка «Нове повідомлення»', type: 'bool', def: true },
       { k: 'files', label: 'Надсилати файли', type: 'bool', def: true },
       { k: 'poll', label: 'Перевіряти нові, сек', type: 'number', def: 5 },
+      { k: 'manage', label: 'Кнопки «видалити розмову» і «блокувати»', type: 'bool', def: true },
       { k: 'mine', label: 'Колір моїх повідомлень (порожньо — акцент)', type: 'text' },
       { k: 'placeholder', label: 'Підказка в полі вводу', type: 'text', def: 'Повідомлення…' },
     ],
@@ -44,7 +45,8 @@
       el.innerHTML = `<div style="display:flex;gap:10px;height:${h}px;min-height:0">
         ${p.list ? `<div class="cl" style="width:260px;flex-shrink:0;display:flex;flex-direction:column;gap:6px;overflow:auto"></div>` : ''}
         <div class="th uirt-card" style="flex:1;display:flex;flex-direction:column;min-width:0;padding:0;overflow:hidden">
-          <div class="hd" style="padding:10px 14px;border-bottom:1px solid var(--u-border);font-weight:600">Обери розмову</div>
+          <div style="display:flex;align-items:center;border-bottom:1px solid var(--u-border)"><div class="hd" style="padding:10px 14px;font-weight:600;flex:1">Обери розмову</div>
+            <span class="ops" style="display:none;gap:6px;padding-right:10px">${p.manage ? '<button class="uirt-btn ghost" data-blk title="Блокувати / розблокувати цей архів">⛔</button><button class="uirt-btn ghost" data-delc title="Видалити розмову">🗑</button>' : ''}</span></div>
           <div class="ms" style="flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px"></div>
           <form class="fm" style="display:none;gap:6px;padding:10px;border-top:1px solid var(--u-border)">
             ${p.files ? '<label class="uirt-btn ghost" title="Файл" style="cursor:pointer">📎<input type="file" hidden></label>' : ''}
@@ -77,8 +79,12 @@
           else drawMsgs(await RT.api('/api/chat/messages?' + peerQs(cur)), false);
         } catch (e) { ms.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
       };
+      const ops = el.querySelector('.ops');
       const open = c => {
         cur = c; sig = '';
+        ops.style.display = c.notes ? 'none' : 'flex';
+        const blk = ops.querySelector('[data-blk]');
+        if (blk) blk.style.display = c.peer_url ? '' : 'none';
         hd.textContent = c.notes ? '📝 Нотатки' : (c.peer_label || c.peer_url || 'Розмова');
         fm.style.display = 'flex';
         ms.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
@@ -151,6 +157,20 @@
         } catch (x) { fn.textContent = x.message; }
         btn.disabled = false;
         inp.focus();
+      };
+      const delc = el.querySelector('[data-delc]');
+      if (delc) delc.onclick = async () => {
+        if (!cur || cur.notes || !confirm('Видалити всю розмову? Лише в тебе — у співрозмовника лишиться.')) return;
+        try { await RT.api('/api/chat/conversation?' + peerQs(cur), { method: 'DELETE' }); cur = null; ms.innerHTML = ''; hd.textContent = 'Обери розмову'; fm.style.display = 'none'; ops.style.display = 'none'; loadList(); }
+        catch (e) { RT.toast(e.message, true); }
+      };
+      const blk = el.querySelector('[data-blk]');
+      if (blk) blk.onclick = async () => {
+        if (!cur || !cur.peer_url) return;
+        const block = !cur.blocked;
+        if (block && !confirm('Заблокувати повідомлення з цього архіву?')) return;
+        try { await RT.api('/api/chat/block', { method: 'POST', body: { peer_url: cur.peer_url, block } }); cur.blocked = block; RT.toast(block ? '⛔ Заблоковано' : '✓ Розблоковано'); loadList(); }
+        catch (e) { RT.toast(e.message, true); }
       };
       loadList();
       if (!p.list && p.notes) open({ notes: true });

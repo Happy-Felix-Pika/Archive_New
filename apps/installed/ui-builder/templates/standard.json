@@ -250,6 +250,22 @@
       "props": {
        "target": "gallery"
       }
+     },
+     {
+      "id": "gx6",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "📚 Редактор пулів",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy7",
+      "type": "pool-editor",
+      "cols": 10,
+      "props": {},
+      "card": true
      }
     ]
    },
@@ -345,6 +361,48 @@
       "type": "source-review",
       "cols": 10,
       "props": {}
+     }
+    ]
+   },
+   {
+    "id": "tags",
+    "title": "Теги",
+    "icon": "🏷",
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s1",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s2",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "gy8",
+      "type": "tags-manage",
+      "cols": 10,
+      "props": {
+       "target": "gallery"
+      }
      }
     ]
    },
@@ -511,6 +569,13 @@
       "cls": "std-menu"
      },
      {
+      "id": "gy4",
+      "type": "version",
+      "cols": 10,
+      "props": {},
+      "card": true
+     },
+     {
       "id": "cf1",
       "type": "heading",
       "cols": 10,
@@ -589,6 +654,22 @@
       "cols": 10,
       "props": {},
       "card": true
+     },
+     {
+      "id": "gx4",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "Пошта",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy5",
+      "type": "mail-settings",
+      "cols": 10,
+      "props": {},
+      "card": true
      }
     ]
    },
@@ -658,6 +739,52 @@
       "type": "connected-archives",
       "cols": 10,
       "props": {}
+     },
+     {
+      "id": "gx1",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🎟 Коди запрошення",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy1",
+      "type": "access-codes",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "gx2",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🔐 Запити на скидання пароля",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy2",
+      "type": "password-requests",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "gx3",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🛡 Правила доступу до тек",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy3",
+      "type": "access-rules",
+      "cols": 10,
+      "props": {},
+      "card": true
      }
     ]
    },
@@ -774,6 +901,21 @@
      {
       "id": "ad13",
       "type": "trash",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "gx5",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "Файли без запису",
+       "size": "3"
+      }
+     },
+     {
+      "id": "gy6",
+      "type": "trash-orphans",
       "cols": 10,
       "props": {}
      }
