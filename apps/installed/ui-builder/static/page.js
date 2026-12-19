@@ -37,8 +37,15 @@ async function uiBuilderPageInit(root) {
           <a class="btn btn-ghost btn-sm" href="/ui/${esc(it.id)}" target="_blank" title="Подивитись, не роблячи активним">👁</a>
           <a class="btn btn-ghost btn-sm" href="${ED}?id=${encodeURIComponent(it.id)}" target="_blank">Редагувати</a>
           ${it.active ? '' : `<button class="btn btn-ghost btn-sm" data-act="${esc(it.id)}">Зробити активним</button>`}
+          <button class="btn btn-ghost btn-sm" data-del="${esc(it.id)}" data-name="${esc(it.name)}" title="Видалити цю збірку">🗑 Видалити</button>
         </div>`).join('') : '<div class="muted">Поки жодного.</div>'}
     </div>`;
+  root.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm(`Видалити інтерфейс «${b.dataset.name}» назавжди?` + (b.closest('div').textContent.includes('активний') ? '\nВін зараз активний — після видалення архів покаже вибір інтерфейсу.' : ''))) return;
+    b.disabled = true;
+    const res = await fetch('/api/apps/ui-builder/delete/' + encodeURIComponent(b.dataset.del), { method: 'POST', credentials: 'same-origin' });
+    if (res.ok) uiBuilderPageInit(root); else { b.disabled = false; alert((await res.json()).error); }
+  });
   root.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     if (!confirm('Зробити цей інтерфейс активним для всіх? Стандартний лишиться — його можна повернути в «Застосунках» або на /ui-select.')) return;
     const res = await fetch('/api/apps/ui-builder/activate/' + b.dataset.act, { method: 'POST', credentials: 'same-origin' });

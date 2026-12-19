@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   const RT = window.UIRT, esc = RT.esc;
+  const clean = l => JSON.parse(JSON.stringify(l, (k, v) => (k.startsWith('_') ? undefined : v)));
   const API = '/api/apps/ui-builder';
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -142,11 +143,11 @@
     $('#uib-open').onclick = openDialog;
     $('#uib-save').onclick = saveDialog;
     $('#uib-preview').onclick = () => {
-      localStorage.setItem('uib-preview', JSON.stringify(E.layout));
+      localStorage.setItem('uib-preview', JSON.stringify(clean(E.layout)));
       window.open('/apps/ui-builder/editor/preview.html', 'uib-preview');
     };
     $('#uib-export').onclick = () => {
-      const blob = new Blob([JSON.stringify({ name: E.name, description: E.description, layout: E.layout }, null, 1)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ name: E.name, description: E.description, layout: clean(E.layout) }, null, 1)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = (E.id || 'interface') + '.json';
@@ -505,10 +506,102 @@
   }
 
   // ── права панель: властивості ──────────────────────────────────────
+  // ── складні поля: «що робить» (дія), список кнопок, вибір сторінки ──
+  // Маленький будівник форм: поле → елемент, зміни — у obj, після — onChange().
+  function formInto(box, fields, obj, onChange) {
+    box.innerHTML = '';
+    fields.forEach(f => {
+      const w = document.createElement('div');
+      w.className = 'uib-f' + (f.type === 'bool' ? ' ck' : '');
+      const v = obj[f.k] ?? (typeof f.def === 'object' ? JSON.parse(JSON.stringify(f.def)) : f.def);
+      const lab = `<label>${esc(f.label)}</label>`;
+      const h = f.hint ? `<div class="h">${esc(f.hint)}</div>` : '';
+      if (f.type === 'action') { w.innerHTML = lab + '<div class="cx"></div>'; obj[f.k] = v && v.id ? v : { id: '', args: {} }; mountAction(w.querySelector('.cx'), obj[f.k], onChange); }
+      else if (f.type === 'items') { w.innerHTML = lab + '<div class="cx"></div>'; obj[f.k] = Array.isArray(v) ? v : []; mountItems(w.querySelector('.cx'), obj[f.k], f.fields || [], onChange); }
+      else if (f.type === 'roles') {
+        const roles = Array.isArray(v) ? v : [];
+        w.innerHTML = lab + `<div class="uib-roles">` + [['', 'Усім'], ...ROLES].map(([r, l]) => `<label><input type="checkbox" data-r="${r}" ${r === '' ? (!roles.length ? 'checked' : '') : (roles.includes(r) ? 'checked' : '')}> ${l}</label>`).join('') + '</div>';
+        w.querySelectorAll('[data-r]').forEach(cb => cb.onchange = () => {
+          if (cb.dataset.r === '') obj[f.k] = [];
+          else { const on = [...w.querySelectorAll('[data-r]')].filter(x => x.dataset.r && x.checked).map(x => x.dataset.r); obj[f.k] = on.length === ROLES.length ? [] : on; }
+          w.querySelectorAll('[data-r]').forEach(x => { x.checked = x.dataset.r === '' ? !obj[f.k].length : obj[f.k].includes(x.dataset.r); });
+          onChange();
+        });
+      } else if (f.type === 'page') {
+        w.innerHTML = lab + `<select class="uib-in"><option value="">—</option>${E.layout.pages.map(pg => `<option value="${esc(pg.id)}" ${pg.id === v ? 'selected' : ''}>${esc(pg.icon || '')} ${esc(pg.title)}</option>`).join('')}<option value="?" ${v === '?' ? 'selected' : ''}>❓ спитати при натисканні</option></select>` + h;
+        w.querySelector('select').onchange = e => { obj[f.k] = e.target.value; onChange(); };
+      } else {
+        w.innerHTML = fieldHtml({ ...f, k: '_x' }, v).replace(/^<div class="uib-f[^"]*">/, '').replace(/<\/div>$/, '');
+        const inp = w.querySelector('[data-f]');
+        inp.removeAttribute('data-f');
+        const set = () => {
+          let x = inp.type === 'checkbox' ? inp.checked : inp.value;
+          if (inp.type === 'number' || inp.type === 'range') x = +x || 0;
+          obj[f.k] = x;
+          onChange(inp.tagName === 'TEXTAREA' || inp.type === 'text');
+        };
+        inp.oninput = set;
+        if (inp.type === 'checkbox' || inp.tagName === 'SELECT') inp.onchange = set;
+      }
+      box.appendChild(w);
+    });
+  }
+
+  function mountAction(box, act, onChange) {
+    const groups = RT.actionGroups();
+    const def = RT.actions[act.id];
+    box.innerHTML = `<select class="uib-in" style="margin-bottom:6px"><option value="">— нічого —</option>${Object.entries(groups).map(([g, xs]) =>
+      `<optgroup label="${esc(g)}">${xs.map(([id, d]) => `<option value="${esc(id)}" ${id === act.id ? 'selected' : ''}>${esc(d.icon || '')} ${esc(d.label)}${d.roles ? ' (' + d.roles.join('/') + ')' : ''}</option>`).join('')}</optgroup>`).join('')}
+      ${act.id && !def ? `<option value="${esc(act.id)}" selected>⚠ ${esc(act.id)} — застосунок вимкнений</option>` : ''}</select>
+      <div class="args" style="padding-left:8px;border-left:2px solid var(--e-border)"></div>
+      <div class="h">Значення «?» у полі — спитати людину при натисканні.</div>`;
+    const sel = box.querySelector('select'), args = box.querySelector('.args');
+    const drawArgs = () => {
+      const d = RT.actions[act.id];
+      act.args = act.args || {};
+      if (d && (d.params || []).length) formInto(args, d.params, act.args, onChange); else args.innerHTML = '';
+    };
+    sel.onchange = () => { act.id = sel.value; act.args = {}; drawArgs(); onChange(); };
+    drawArgs();
+  }
+
+  function mountItems(box, list, fields, onChange) {
+    const draw = () => {
+      box.innerHTML = '';
+      list.forEach((it, i) => {
+        const c = document.createElement('div');
+        c.className = 'uib-page';
+        const d = it.act && RT.actions[it.act.id];
+        c.innerHTML = `<div class="uib-row"><b style="flex:1;cursor:pointer" data-t>${esc(it.label || 'Кнопка')} <span class="h" style="font-weight:400">${d ? '· ' + esc(d.label) : ''}</span></b>
+          <button class="uib-btn" data-u title="Вище">↑</button><button class="uib-btn" data-d title="Нижче">↓</button><button class="uib-btn danger" data-x title="Прибрати">✕</button></div>
+          <div class="body" style="display:${it._open ? '' : 'none'};margin-top:8px"></div>`;
+        const body = c.querySelector('.body');
+        if (it._open) formInto(body, fields, it, soft => { c.querySelector('[data-t]').firstChild.textContent = (it.label || 'Кнопка') + ' '; onChange(soft); });
+        c.querySelector('[data-t]').onclick = () => { it._open = !it._open; draw(); };
+        c.querySelector('[data-u]').onclick = () => { if (i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); onChange(); } };
+        c.querySelector('[data-d]').onclick = () => { if (i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); onChange(); } };
+        c.querySelector('[data-x]').onclick = () => { list.splice(i, 1); draw(); onChange(); };
+        box.appendChild(c);
+      });
+      const add = document.createElement('button');
+      add.className = 'uib-btn pri';
+      add.textContent = '＋ Додати';
+      add.onclick = () => {
+        const it = { _open: true };
+        fields.forEach(f => { if (f.def !== undefined) it[f.k] = typeof f.def === 'object' ? JSON.parse(JSON.stringify(f.def)) : f.def; });
+        list.forEach(x => { x._open = false; });
+        list.push(it); draw(); onChange();
+      };
+      box.appendChild(add);
+    };
+    draw();
+  }
+
   function fieldHtml(f, v) {
     const h = f.hint ? `<div class="h">${esc(f.hint)}</div>` : '';
     const id = 'f-' + f.k;
     switch (f.type) {
+      case 'action': case 'items': case 'page': return `<div class="uib-f" data-cx="${f.k}"></div>`;
       case 'bool': return `<div class="uib-f ck"><label><input type="checkbox" data-f="${f.k}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>${h}</div>`;
       case 'select': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><select class="uib-in" id="${id}" data-f="${f.k}">${f.options.map(([o, l]) => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${h}</div>`;
       case 'textarea': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><textarea class="uib-in" id="${id}" data-f="${f.k}">${esc(v)}</textarea>${h}</div>`;
@@ -564,6 +657,19 @@
     });
     const rb = $('[data-rolebox]', R);
     if (rb) bindRoles(rb, b, () => rerenderBlock(b));
+    // складні поля (дія, список кнопок, сторінка)
+    $$('[data-cx]', R).forEach(w => {
+      const f = (d.props || []).find(x => x.k === w.dataset.cx);
+      if (!f) return;
+      if (b.props[f.k] === undefined && props[f.k] !== undefined) b.props[f.k] = JSON.parse(JSON.stringify(props[f.k]));
+      const holder = document.createElement('div');
+      w.replaceWith(holder);
+      formInto(holder, [f], b.props, soft => {
+        push();
+        clearTimeout(timer);
+        timer = setTimeout(() => rerenderBlock(b), soft ? 400 : 0);
+      });
+    });
     $$('[data-a]', R).forEach(x => x.onclick = () => blockAction(b.id, x.dataset.a));
   }
 
@@ -658,7 +764,7 @@
       try {
         const r = await api('/save', { method: 'POST', body: {
           id: $('#sv-id', m).value.trim() || null, new: isNew, name: $('#sv-name', m).value.trim(),
-          description: $('#sv-desc', m).value.trim(), layout: E.layout, activate: $('#sv-act', m).checked } });
+          description: $('#sv-desc', m).value.trim(), layout: clean(E.layout), activate: $('#sv-act', m).checked } });
         E.id = r.id; E.name = $('#sv-name', m).value.trim(); E.description = $('#sv-desc', m).value.trim();
         $('#uib-name').value = E.name;
         E.dirty = false; status();
