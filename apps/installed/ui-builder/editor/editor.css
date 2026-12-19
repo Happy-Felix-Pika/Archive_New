@@ -20,7 +20,8 @@ textarea.code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-h
 .uib-top .name{width:220px}
 .uib-top .sp{flex:1}
 .uib-top .st{color:var(--e-muted);font-size:12px}
-.uib-main{display:grid;grid-template-columns:270px 1fr 310px;height:calc(100vh - 52px)}
+.uib-main{display:grid;grid-template-columns:270px 1fr 310px;grid-template-rows:minmax(0,1fr);height:calc(100vh - 52px)}
+.uib-main>*{min-height:0}
 .uib-left,.uib-right{background:var(--e-panel);overflow:auto;border-right:1px solid var(--e-border)}
 .uib-right{border-right:0;border-left:1px solid var(--e-border);padding:12px}
 .uib-tabs{display:flex;border-bottom:1px solid var(--e-border);position:sticky;top:0;background:var(--e-panel);z-index:2}
