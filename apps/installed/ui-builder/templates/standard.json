@@ -146,45 +146,23 @@
       "cls": "std-menu"
      },
      {
-      "id": "s9",
-      "type": "search",
+      "id": "gal1",
+      "type": "feed",
       "cols": 10,
       "props": {
-       "placeholder": "Тег або @автор…"
-      }
-     },
-     {
-      "id": "s10",
-      "type": "artists",
-      "cols": 3,
-      "props": {
-       "view": "list",
-       "sort": "name",
-       "height": 420
-      },
-      "card": true,
-      "hideMobile": true
-     },
-     {
-      "id": "s11",
-      "type": "feed",
-      "cols": 7,
-      "props": {
+       "tbSource": true,
+       "tbKind": true,
+       "tbArtist": true,
+       "tbPool": true,
+       "tbTags": true,
+       "tbShuffle": true,
+       "tbFav": true,
+       "tbSize": true,
        "pageSize": 60,
-       "infinite": true
-      },
-      "style": "grid-row:span 2"
-     },
-     {
-      "id": "s12",
-      "type": "pools",
-      "cols": 3,
-      "props": {
-       "follow": true,
-       "height": 300
-      },
-      "card": true,
-      "hideMobile": true
+       "infinite": true,
+       "listen": false,
+       "chips": true
+      }
      }
     ]
    },
