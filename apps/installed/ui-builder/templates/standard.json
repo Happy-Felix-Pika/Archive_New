@@ -200,7 +200,13 @@
       "type": "catalog",
       "cols": 10,
       "props": {
-       "crumbs": true
+       "crumbs": true,
+       "tbSource": true,
+       "tbView": true,
+       "tbFavs": true,
+       "tbManage": true,
+       "tbShare": true,
+       "tbExclude": true
       }
      }
     ]
