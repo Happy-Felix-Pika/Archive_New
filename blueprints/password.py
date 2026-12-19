@@ -22,6 +22,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from core.auth import OWNER_ID, admin_required, current_user_id, get_user_settings, is_owner, login_required
 from core.config import load_config
+from core.permissions import perm_required
 from core.db import get_db, q, qq
 
 bp = Blueprint("password", __name__)
@@ -252,7 +253,7 @@ def _admin_set(target_id: int, pwd: str, request_id: int | None = None):
 
 
 @bp.route("/api/users/<int:user_id>/password", methods=["POST"])
-@admin_required
+@perm_required("users.password")
 def api_admin_set_password(user_id):
     body = flask_request.get_json(silent=True) or {}
     err = _may_reset(user_id) or _check_new_password(body.get("password"))
@@ -263,7 +264,7 @@ def api_admin_set_password(user_id):
 
 
 @bp.route("/api/password-requests")
-@admin_required
+@perm_required("users.password")
 def api_password_requests():
     """Запити, що чекають адміна (пошта не налаштована або лист не пішов)."""
     db = get_db()
@@ -284,7 +285,7 @@ def api_password_requests():
 
 
 @bp.route("/api/password-requests/<int:req_id>", methods=["POST"])
-@admin_required
+@perm_required("users.password")
 def api_password_request_resolve(req_id):
     """{"action": "set", "password": "..."} або {"action": "reject"}."""
     body = flask_request.get_json(silent=True) or {}

@@ -10,6 +10,7 @@ from flask import Blueprint, Response, jsonify, request as flask_request, send_f
 from blueprints.catalog import api_catalog_file, api_catalog_list, api_catalog_thumb
 from blueprints.gallery import _gallery_ids_query, _resolve_tag_names, api_gallery_meta, api_gallery_stream
 from core.auth import admin_required, current_user_id
+from core.permissions import perm_required
 from core.db import get_db, q, qq
 
 bp = Blueprint("federation", __name__)
@@ -258,7 +259,7 @@ def api_external_access_catalog_thumb():
 
 
 @bp.route("/api/external-access/keys")
-@admin_required
+@perm_required("keys.view")
 def api_external_keys_list():
     """Список усіх ключів доступу, виданих ДО твого архіву — з інформацією,
     хто і коли ним останній раз користувався."""
@@ -295,7 +296,7 @@ def _all_top_folders() -> list:
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/folders")
-@admin_required
+@perm_required("keys.view")
 def api_external_key_folders(key_id):
     """
     Список ВСІХ папок верхнього рівня (авторів) з позначкою, чи приховані
@@ -314,7 +315,7 @@ def api_external_key_folders(key_id):
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/folders/toggle", methods=["POST"])
-@admin_required
+@perm_required("keys.manage")
 def api_external_key_folder_toggle(key_id):
     body        = flask_request.get_json(silent=True) or {}
     folder_name = (body.get("folder_name") or "").strip()
@@ -337,7 +338,7 @@ def api_external_key_folder_toggle(key_id):
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/folders/bulk", methods=["POST"])
-@admin_required
+@perm_required("keys.manage")
 def api_external_key_folders_bulk(key_id):
     """Кнопки 'Показати все' / 'Приховати все' одразу для всіх папок."""
     body   = flask_request.get_json(silent=True) or {}
@@ -363,7 +364,7 @@ def api_external_key_folders_bulk(key_id):
 
 
 @bp.route("/api/external-access/keys", methods=["POST"])
-@admin_required
+@perm_required("keys.manage")
 def api_external_keys_create():
     """Генерує новий ключ доступу — показується у відкритому вигляді ЛИШЕ
     цього разу (в БД зберігається тільки хеш, як і паролі)."""
@@ -382,7 +383,7 @@ def api_external_keys_create():
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/toggle", methods=["POST"])
-@admin_required
+@perm_required("keys.manage")
 def api_external_keys_toggle(key_id):
     body    = flask_request.get_json(silent=True) or {}
     enabled = 1 if body.get("enabled") else 0
@@ -397,7 +398,7 @@ def api_external_keys_toggle(key_id):
 
 
 @bp.route("/api/external-access/keys/<int:key_id>", methods=["DELETE"])
-@admin_required
+@perm_required("keys.manage")
 def api_external_keys_delete(key_id):
     try:
         db = get_db()
@@ -508,7 +509,7 @@ def api_external_archives_list():
 
 
 @bp.route("/api/external-archives", methods=["POST"])
-@admin_required
+@perm_required("archives.manage")
 def api_external_archives_add():
     body = flask_request.get_json(silent=True) or {}
     required = ("label", "base_url", "access_key")
@@ -541,7 +542,7 @@ def api_external_archives_add():
 
 
 @bp.route("/api/external-archives/<archive_id>", methods=["DELETE"])
-@admin_required
+@perm_required("archives.manage")
 def api_external_archives_delete(archive_id):
     delete_external_archive(current_user_id(), archive_id)
     return jsonify({"ok": True})
@@ -621,7 +622,7 @@ def _get_external_cfg_or_404(archive_id):
 
 
 @bp.route("/api/external-archives/<archive_id>/access")
-@admin_required
+@perm_required("archives.manage")
 def api_external_archive_access_list(archive_id):
     """Хто зараз бачить цей архів — тільки власник підключення може дивитись."""
     db  = get_db()
@@ -635,7 +636,7 @@ def api_external_archive_access_list(archive_id):
 
 
 @bp.route("/api/external-archives/<archive_id>/access", methods=["POST"])
-@admin_required
+@perm_required("archives.manage")
 def api_external_archive_access_grant(archive_id):
     body    = flask_request.get_json(silent=True) or {}
     user_id = body.get("user_id")
@@ -654,7 +655,7 @@ def api_external_archive_access_grant(archive_id):
 
 
 @bp.route("/api/external-archives/<archive_id>/access/<int:user_id>", methods=["DELETE"])
-@admin_required
+@perm_required("archives.manage")
 def api_external_archive_access_revoke(archive_id, user_id):
     db  = get_db()
     row = q(db, "SELECT added_by_user_id FROM external_archives WHERE id=%s", (archive_id,))
@@ -1145,7 +1146,7 @@ def api_gallery_ids_combined():
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/exceptions", methods=["GET"])
-@admin_required
+@perm_required("keys.view")
 def api_key_exceptions_list(key_id):
     db = get_db()
     try:
@@ -1161,7 +1162,7 @@ def api_key_exceptions_list(key_id):
 
 
 @bp.route("/api/external-access/keys/<int:key_id>/exceptions/<int:file_id>", methods=["POST", "DELETE"])
-@admin_required
+@perm_required("keys.manage")
 def api_key_exception_toggle(key_id, file_id):
     """POST — відкрити файл для ключа, DELETE — знову закрити."""
     db = get_db()
@@ -1180,7 +1181,7 @@ def api_key_exception_toggle(key_id, file_id):
 
 
 @bp.route("/api/files/<int:file_id>/key-access")
-@admin_required
+@perm_required("keys.view")
 def api_file_key_access(file_id):
     """Для картки файлу: які ключі бачать цей файл і чому."""
     db = get_db()
