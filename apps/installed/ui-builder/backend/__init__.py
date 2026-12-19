@@ -152,6 +152,29 @@ def api_list():
     return jsonify({"items": out, "active": active})
 
 
+TEMPLATES = os.path.join(HERE, "templates")
+
+
+@bp.route("/templates")
+def api_templates():
+    """Готові шаблони для старту (зокрема «Стандартний», зібраний з блоків)."""
+    err = _require_admin()
+    if err:
+        return err
+    out = []
+    if os.path.isdir(TEMPLATES):
+        for n in sorted(os.listdir(TEMPLATES)):
+            if n.endswith(".json"):
+                try:
+                    with open(os.path.join(TEMPLATES, n), encoding="utf-8") as f:
+                        d = json.load(f)
+                    out.append({"id": n[:-5], "name": d.get("name", n), "description": d.get("description", ""),
+                                "layout": d.get("layout")})
+                except Exception as e:
+                    print(f"  ⚠ ui-builder: шаблон {n}: {e}")
+    return jsonify({"items": out})
+
+
 @bp.route("/load/<app_id>")
 def api_load(app_id):
     err = _require_admin()

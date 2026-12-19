@@ -1,0 +1,639 @@
+{
+ "name": "Стандартний (шаблон)",
+ "description": "Сторінки й меню як у стандартному інтерфейсі, зібрані з блоків — для правки під себе",
+ "layout": {
+  "theme": {
+   "bg": "#0d0f14",
+   "panel": "#13161e",
+   "text": "#e2e8f0",
+   "muted": "#64748b",
+   "accent": "#7c6af7",
+   "border": "#252a38",
+   "radius": 10,
+   "font": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "fontSize": 14,
+   "gap": 14,
+   "maxWidth": 0,
+   "tile": 170
+  },
+  "css": "/* Шаблон «Стандартний»: меню ліворуч (займає всю висоту — grid-row:span 30), вміст праворуч.\n   Сторінки, яких немає серед блоків, вбудовані блоком «Сторінка стандартного інтерфейсу». */\n@media (max-width:700px){ .std-menu{grid-row:auto!important;position:static!important} }\n",
+  "js": "",
+  "pages": [
+   {
+    "id": "overview",
+    "title": "Огляд",
+    "icon": "◈",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s1",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s2",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s3",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "overview",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "recent",
+    "title": "Нещодавні",
+    "icon": "◎",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s4",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s5",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s6",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "recent",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "gallery",
+    "title": "Арти",
+    "icon": "🖼",
+    "roles": [],
+    "blocks": [
+     {
+      "id": "s7",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s8",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s9",
+      "type": "search",
+      "cols": 10,
+      "props": {
+       "placeholder": "Тег або @автор…"
+      }
+     },
+     {
+      "id": "s10",
+      "type": "artists",
+      "cols": 3,
+      "props": {
+       "view": "list",
+       "sort": "name",
+       "height": 420
+      },
+      "card": true,
+      "hideMobile": true
+     },
+     {
+      "id": "s11",
+      "type": "feed",
+      "cols": 7,
+      "props": {
+       "pageSize": 60,
+       "infinite": true
+      },
+      "style": "grid-row:span 2"
+     },
+     {
+      "id": "s12",
+      "type": "pools",
+      "cols": 3,
+      "props": {
+       "follow": true,
+       "height": 300
+      },
+      "card": true,
+      "hideMobile": true
+     }
+    ]
+   },
+   {
+    "id": "catalog",
+    "title": "Каталог",
+    "icon": "📁",
+    "roles": [],
+    "blocks": [
+     {
+      "id": "s13",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s14",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s15",
+      "type": "catalog",
+      "cols": 10,
+      "props": {
+       "crumbs": true
+      }
+     }
+    ]
+   },
+   {
+    "id": "artists",
+    "title": "Автори",
+    "icon": "👤",
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s16",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s17",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s18",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "artists",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "pending",
+    "title": "На перевірку",
+    "icon": "🛡",
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s19",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s20",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s21",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "pending",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "runner",
+    "title": "Запуск",
+    "icon": "▶",
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s22",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s23",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s24",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "runner",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "live",
+    "title": "Онлайн",
+    "icon": "📡",
+    "roles": [],
+    "blocks": [
+     {
+      "id": "s25",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s26",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s27",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "live",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "chat",
+    "title": "Чат",
+    "icon": "💬",
+    "roles": [],
+    "blocks": [
+     {
+      "id": "s28",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s29",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s30",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "chat",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "config",
+    "title": "Конфіг",
+    "icon": "⚙",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s31",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s32",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s33",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "config",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "access-codes",
+    "title": "Користувачі й доступ",
+    "icon": "🔑",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s34",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s35",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s36",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "access-codes",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "apps",
+    "title": "Застосунки",
+    "icon": "🧩",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s37",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s38",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s39",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "apps",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "modlog",
+    "title": "Журнал модераторів",
+    "icon": "📜",
+    "roles": [
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s40",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s41",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s42",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "modlog",
+       "height": 0
+      }
+     }
+    ]
+   },
+   {
+    "id": "trash",
+    "title": "Кошик",
+    "icon": "🗑",
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "s43",
+      "type": "header",
+      "cols": 12,
+      "props": {
+       "title": "",
+       "nav": false,
+       "user": true,
+       "admin": false
+      },
+      "card": true
+     },
+     {
+      "id": "s44",
+      "type": "menu",
+      "cols": 2,
+      "props": {
+       "vertical": true
+      },
+      "card": true,
+      "style": "grid-row:span 30;position:sticky;top:14px",
+      "cls": "std-menu"
+     },
+     {
+      "id": "s45",
+      "type": "standard",
+      "cols": 10,
+      "props": {
+       "page": "trash",
+       "height": 0
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
