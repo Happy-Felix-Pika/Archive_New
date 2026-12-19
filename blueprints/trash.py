@@ -6,6 +6,7 @@ import tempfile
 
 from flask import Blueprint, jsonify, request, send_file
 
+from core.permissions import perm_required
 from core.auth import admin_required, moderator_required
 from core import modlog
 from core.files_api import (TrashError, empty_trash, list_trash, list_trash_orphans,
@@ -37,7 +38,7 @@ def api_trash_restore(trash_id):
 
 
 @bp.route("/api/trash/<int:trash_id>", methods=["DELETE"])
-@admin_required
+@perm_required("trash.purge")
 def api_trash_purge(trash_id):
     try:
         purge_trash(trash_id)
@@ -62,7 +63,7 @@ def api_trash_folder_restore(batch):
 
 
 @bp.route("/api/trash/folder/<batch>", methods=["DELETE"])
-@admin_required
+@perm_required("trash.purge")
 def api_trash_folder_purge(batch):
     try:
         res = purge_trash_folder(batch)
@@ -72,7 +73,7 @@ def api_trash_folder_purge(batch):
 
 
 @bp.route("/api/trash/empty", methods=["POST"])
-@admin_required
+@perm_required("trash.purge")
 def api_trash_empty():
     removed, failed = empty_trash()
     return jsonify({"ok": True, "removed": removed, "failed": failed})
@@ -138,13 +139,13 @@ def _orphan_name():
 
 
 @bp.route("/api/trash/orphans")
-@admin_required
+@perm_required("orphans.view")
 def api_trash_orphans():
     return jsonify(list_trash_orphans())
 
 
 @bp.route("/api/trash/orphans/thumb")
-@admin_required
+@perm_required("orphans.view")
 def api_trash_orphan_thumb():
     name = _orphan_name()
     if not name:
@@ -154,7 +155,7 @@ def api_trash_orphan_thumb():
 
 
 @bp.route("/api/trash/orphans/file")
-@admin_required
+@perm_required("orphans.view")
 def api_trash_orphan_file():
     name = _orphan_name()
     if not name:
@@ -164,7 +165,7 @@ def api_trash_orphan_file():
 
 
 @bp.route("/api/trash/orphans/restore", methods=["POST"])
-@admin_required
+@perm_required("orphans.manage")
 def api_trash_orphan_restore():
     name = _orphan_name()
     if not name:
@@ -176,7 +177,7 @@ def api_trash_orphan_restore():
 
 
 @bp.route("/api/trash/orphans", methods=["DELETE"])
-@admin_required
+@perm_required("orphans.manage")
 def api_trash_orphan_purge():
     name = _orphan_name()
     if not name:

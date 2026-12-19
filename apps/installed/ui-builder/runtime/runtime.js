@@ -169,6 +169,18 @@
 
   RT._tagNames = RT._tagNames || {};
   const AsyncFn = Object.getPrototypeOf(async function () { /* */ }).constructor;
+  RT.myCaps = RT.myCaps || [];
+  RT.permSettings = RT.permSettings || null;   // у адміна — повні налаштування (щоб «Дивитись як» у редакторі був чесним)
+  RT.loadPerms = async () => {
+    try { const r = await RT.api('/api/permissions/me'); RT.myCaps = r.caps || []; RT.myRole = r.role; } catch (e) { /* */ }
+    if (RT.myRole === 'admin') { try { RT.permSettings = (await RT.api('/api/permissions')).settings; } catch (e) { /* */ } }
+  };
+  RT.can = (cap, role) => {
+    role = role || RT.myRole;
+    if (role === 'admin') return true;
+    if (RT.permSettings) return (RT.permSettings[cap] || []).includes(role);
+    return RT.myCaps.includes(cap);
+  };
   RT.canSee = (item, role) => !(item.roles && item.roles.length) || item.roles.includes(role);
 
   // ── переглядач ─────────────────────────────────────────────────────
@@ -1815,6 +1827,12 @@
     el.innerHTML = `<span class="uirt-muted">🔒 Ці дані архів показує лише ${roles.length === 1 ? 'адміну' : 'модераторам і адміну'}${ctx.editing ? ' — «Кому видно» блоку цього не змінює' : ''}</span>`;
     return true;
   };
+  // права (core/permissions.py): адмін — усе; іншим — що відкрив адмін у «🛡 Права доступу»
+  const needCap = (el, ctx, cap) => {
+    if (RT.can(cap, ctx.role)) return false;
+    el.innerHTML = `<span class="uirt-muted">🔒 Немає прав${ctx.editing ? ' — для цієї ролі їх відкриває адмін у блоці «🛡 Права доступу»' : ''}</span>`;
+    return true;
+  };
   const dt = s => { try { return new Date(s).toLocaleString(); } catch (e) { return s || ''; } };
   const sz = n => n > 1073741824 ? (n / 1073741824).toFixed(2) + ' ГБ' : n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.round((n || 0) / 1024) + ' КБ';
   const busy = async (btn, fn) => {
@@ -1886,7 +1904,7 @@
         el.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
         let rows;
         try { rows = await RT.api('/api/trash'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-        const adm = ctx.role === 'admin';
+        const adm = RT.can('trash.purge', ctx.role);   // назавжди — адмін або кому відкрито
         // видалена тека — одним рядком
         const items = [], batches = {};
         rows.forEach(r => {
@@ -1932,7 +1950,7 @@
       { k: 'undo', label: 'Кнопка «Скасувати дію»', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'modlog.view')) return;
       let offset = 0, user = '';
       el.innerHTML = '<div class="hd" style="display:flex;gap:8px;align-items:center;margin-bottom:10px"></div><div class="ls" style="display:flex;flex-direction:column;gap:6px"></div><div class="uirt-more"></div>';
       const hd = el.querySelector('.hd'), ls = el.querySelector('.ls'), more = el.querySelector('.uirt-more');
@@ -1950,7 +1968,7 @@
           c.style.cssText = 'padding:9px 12px;display:flex;gap:10px;align-items:center';
           c.innerHTML = `<div style="flex:1;min-width:0"><div><b>${esc(e.display_name || e.email || '')}</b> · ${esc(e.label || e.action || '')} ${esc(e.summary || '')}</div>
             <div class="uirt-muted" style="font-size:.8em">${dt(e.created_at)}${e.undone_at ? ` · скасовано ${esc(e.undone_by_name || '')}` : ''}${e.undo_error ? ' · ' + esc(e.undo_error) : ''}</div></div>
-            ${p.undo && e.undoable && !e.undone_at ? '<button class="uirt-btn ghost">↩ Скасувати</button>' : ''}`;
+            ${p.undo && RT.can('modlog.undo', ctx.role) && e.undoable && !e.undone_at ? '<button class="uirt-btn ghost">↩ Скасувати</button>' : ''}`;
           const b = c.querySelector('button');
           if (b) b.onclick = () => { if (confirm('Скасувати цю дію модератора?')) busy(b, async () => { await RT.api(`/api/modlog/${e.id}/undo`, { method: 'POST' }); b.remove(); }); };
           ls.appendChild(c);
@@ -1962,6 +1980,34 @@
         if (mb) mb.onclick = () => load(false);
       };
       load(true);
+    },
+  };
+
+  blocks.permissions = {
+    label: 'Права доступу', icon: '🛡', group: 'admin',
+    desc: 'Хто (крім адміна) що може бачити й робити: користувачі, коди, ключі, кошик, журнал',
+    props: [{ k: 'hint', label: 'Пояснення', type: 'bool', def: true }],
+    async render(el, p, ctx) {
+      if (ctx.role !== 'admin') { el.innerHTML = '<span class="uirt-muted">🔒 Права роздає лише адмін</span>'; return; }
+      let d;
+      try { d = await RT.api('/api/permissions'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      const S = d.settings || {}, R = [['moderator', 'Модератори'], ['user', 'Користувачі']];
+      const groups = [];
+      d.caps.forEach(c => { let g = groups.find(x => x.name === c.group); if (!g) groups.push(g = { name: c.group, caps: [] }); g.caps.push(c); });
+      el.innerHTML = (p.hint ? `<div class="uirt-muted" style="font-size:.85em;margin-bottom:10px">Адмін може все завжди. Тут — що відкрити модераторам і звичайним користувачам.
+          Захист лишається: призначати адмінів, видаляти їх і міняти їм пароль може лише Творець. Блок у інтерфейсі все одно треба показати цій ролі («Кому видно»).</div>` : '') +
+        `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:.92em">
+          <tr><th style="text-align:left;padding:6px"></th>${R.map(([, l]) => `<th style="padding:6px;white-space:nowrap">${l}</th>`).join('')}</tr>
+          ${groups.map(g => `<tr><td colspan="${R.length + 1}" style="padding:12px 6px 4px;font-weight:700">${esc(g.name)}</td></tr>` +
+            g.caps.map(c => `<tr style="border-top:1px solid var(--u-border)"><td style="padding:6px">${esc(c.label)}</td>${R.map(([r]) =>
+              `<td style="text-align:center;padding:6px"><input type="checkbox" data-c="${esc(c.key)}" data-r="${r}" ${(S[c.key] || []).includes(r) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')).join('')}
+        </table></div>`;
+      el.querySelectorAll('[data-c]').forEach(cb => cb.onchange = async () => {
+        const k = cb.dataset.c;
+        const roles = [...el.querySelectorAll(`[data-c="${k}"]`)].filter(x => x.checked).map(x => x.dataset.r);
+        try { const r = await RT.api('/api/permissions', { method: 'POST', body: { [k]: roles } }); RT.permSettings = r.settings; RT.toast('✓ Збережено'); }
+        catch (e) { cb.checked = !cb.checked; RT.toast(e.message, true); }
+      });
     },
   };
 
@@ -1979,7 +2025,7 @@
       { k: 'lastLogin', label: 'Останній вхід', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'users.view')) return;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/users/list-full'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
@@ -1996,10 +2042,10 @@
           '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(u => `<div class="uirt-card" data-u="${u.id}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
           <div style="flex:1;min-width:180px"><b>${esc(u.display_name || u.email)}</b> ${u.is_owner ? '<span class="uirt-chip">творець</span>' : ''}
             <div class="uirt-muted" style="font-size:.8em">${esc(u.email)}${p.lastLogin && u.last_login_at ? ' · вхід ' + dt(u.last_login_at) : ''}</div></div>
-          ${p.roles && !u.is_owner && u.id !== me ? `<select class="uirt-input" data-role style="width:auto">${[['user', 'користувач'], ['moderator', 'модератор'], ['admin', 'адмін']].map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`
+          ${p.roles && RT.can('users.role', ctx.role) && !u.is_owner && u.id !== me && (ctx.role === 'admin' || u.role !== 'admin') ? `<select class="uirt-input" data-role style="width:auto">${[['user', 'користувач'], ['moderator', 'модератор'], ...(ctx.role === 'admin' ? [['admin', 'адмін']] : [])].map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`
             : `<span class="uirt-muted">${esc({ user: 'користувач', moderator: 'модератор', admin: 'адмін' }[u.role] || u.role)}</span>`}
-          ${p.password && u.id !== me ? '<button class="uirt-btn ghost" data-pw>🔑 Пароль</button>' : ''}
-          ${p.remove && !u.is_owner && u.id !== me ? '<button class="uirt-btn ghost" data-del>✕</button>' : ''}</div>`).join('') + '</div>';
+          ${p.password && RT.can('users.password', ctx.role) && u.id !== me && (ctx.role === 'admin' || u.role !== 'admin') ? '<button class="uirt-btn ghost" data-pw>🔑 Пароль</button>' : ''}
+          ${p.remove && RT.can('users.delete', ctx.role) && !u.is_owner && u.id !== me && (ctx.role === 'admin' || u.role !== 'admin') ? '<button class="uirt-btn ghost" data-del>✕</button>' : ''}</div>`).join('') + '</div>';
         el.querySelectorAll('[data-u]').forEach(c => {
           const id = c.dataset.u, u = rows.find(x => String(x.id) === id);
           const r = c.querySelector('[data-role]');
@@ -2110,20 +2156,21 @@
       { k: 'usage', label: 'Коли й звідки користувались', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'keys.view')) return;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/external-access/keys'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-        el.innerHTML = `<form style="display:flex;gap:6px;margin-bottom:10px"><input class="uirt-input" placeholder="Для кого ключ (напр. «Друг Вася»)"><button class="uirt-btn">＋ Створити ключ</button></form>
+        const man = RT.can('keys.manage', ctx.role);
+        el.innerHTML = `${man ? '<form style="display:flex;gap:6px;margin-bottom:10px"><input class="uirt-input" placeholder="Для кого ключ (напр. «Друг Вася»)"><button class="uirt-btn">＋ Створити ключ</button></form>' : ''}
           <div class="nk"></div><div style="display:flex;flex-direction:column;gap:6px">` + (rows.map(k => `<div class="uirt-card" data-k="${k.id}" style="padding:9px 12px">
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(k.label)}</b>
             <span class="uirt-muted" style="font-size:.82em">створено ${dt(k.created_at)}${p.usage && k.last_used_at ? ` · востаннє ${dt(k.last_used_at)}${k.last_used_from ? ' з ' + esc(k.last_used_from) : ''}` : ''}</span>
             <span style="margin-left:auto;display:flex;gap:6px;align-items:center">
-            <label style="display:flex;gap:4px;align-items:center;font-size:.85em"><input type="checkbox" data-on ${k.is_active ? 'checked' : ''}> діє</label>
-            ${p.folders ? '<button class="uirt-btn ghost" data-f>📁 Теки</button>' : ''}<button class="uirt-btn ghost" data-del>✕</button></span></div>
+            <label style="display:flex;gap:4px;align-items:center;font-size:.85em"><input type="checkbox" data-on ${k.is_active ? 'checked' : ''} ${man ? '' : 'disabled'}> діє</label>
+            ${p.folders ? '<button class="uirt-btn ghost" data-f>📁 Теки</button>' : ''}${man ? '<button class="uirt-btn ghost" data-del>✕</button>' : ''}</span></div>
           <div class="fl" style="display:none;margin-top:8px"></div></div>`).join('') || '<span class="uirt-muted">Ключів ще немає</span>') + '</div>';
         const fm = el.querySelector('form');
-        fm.onsubmit = async e => {
+        if (fm) fm.onsubmit = async e => {
           e.preventDefault();
           try {
             const r = await RT.api('/api/external-access/keys', { method: 'POST', body: { label: fm.querySelector('input').value } });
@@ -2135,7 +2182,8 @@
         el.querySelectorAll('[data-k]').forEach(c => {
           const id = c.dataset.k;
           c.querySelector('[data-on]').onchange = e => RT.api(`/api/external-access/keys/${id}/toggle`, { method: 'POST', body: { enabled: e.target.checked } }).catch(x => alert(x.message));
-          c.querySelector('[data-del]').onclick = async () => { if (confirm('Видалити ключ? Архів, що ним користувався, втратить доступ.')) { await RT.api(`/api/external-access/keys/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
+          const kd = c.querySelector('[data-del]');
+          if (kd) kd.onclick = async () => { if (confirm('Видалити ключ? Архів, що ним користувався, втратить доступ.')) { await RT.api(`/api/external-access/keys/${id}`, { method: 'DELETE' }).catch(x => alert(x.message)); load(); } };
           const fb = c.querySelector('[data-f]');
           if (fb) fb.onclick = async () => {
             const box = c.querySelector('.fl');
@@ -2144,8 +2192,8 @@
             const draw = async () => {
               let fs = [];
               try { fs = await RT.api(`/api/external-access/keys/${id}/folders`); } catch (x) { box.innerHTML = `<span class="uirt-err">${esc(x.message)}</span>`; return; }
-              box.innerHTML = `<div style="display:flex;gap:6px;margin-bottom:6px"><button class="uirt-btn ghost" data-all="show_all">Усі видно</button><button class="uirt-btn ghost" data-all="hide_all">Усі сховати</button></div>
-                <div class="uirt-chips">${fs.map(f => `<label class="uirt-chip ${f.hidden ? '' : 'on'}" style="cursor:pointer"><input type="checkbox" hidden data-fn="${esc(f.folder_name)}" ${f.hidden ? '' : 'checked'}>${esc(f.folder_name)}</label>`).join('')}</div>
+              box.innerHTML = `${man ? '<div style="display:flex;gap:6px;margin-bottom:6px"><button class="uirt-btn ghost" data-all="show_all">Усі видно</button><button class="uirt-btn ghost" data-all="hide_all">Усі сховати</button></div>' : ''}
+                <div class="uirt-chips">${fs.map(f => `<label class="uirt-chip ${f.hidden ? '' : 'on'}" style="cursor:pointer"><input type="checkbox" hidden data-fn="${esc(f.folder_name)}" ${f.hidden ? '' : 'checked'} ${man ? '' : 'disabled'}>${esc(f.folder_name)}</label>`).join('')}</div>
                 <div class="uirt-muted" style="font-size:.8em">Підсвічені — видно за цим ключем</div>`;
               box.querySelectorAll('[data-fn]').forEach(i => i.onchange = async () => {
                 i.parentElement.classList.toggle('on', i.checked);
@@ -2169,7 +2217,7 @@
       { k: 'access', label: 'Кнопка 🔑 «Хто бачить цей архів»', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
-      const isAdm = ctx.role === 'admin';   // список — усім (бачать ті архіви, до яких їм дали доступ); підключати — адмін
+      const isAdm = RT.can('archives.manage', ctx.role);   // список — усім (бачать ті архіви, до яких їм дали доступ); підключати — адмін
       const me = (ctx.user || {}).user_id;
       const load = async () => {
         let rows;
@@ -2282,18 +2330,20 @@
     label: 'Коди запрошення (реєстрація)', icon: '🎟', group: 'admin',
     props: [{ k: 'used', label: 'Показувати використані й відкликані', type: 'bool', def: true }],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'codes.view')) return;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/access-codes'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         if (!p.used) rows = rows.filter(r => !r.used_at && !r.is_revoked);
-        el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><button class="uirt-btn" data-gen>＋ Новий код</button>
+        const man = RT.can('codes.manage', ctx.role);
+        el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">${man ? '<button class="uirt-btn" data-gen>＋ Новий код</button>' : ''}
           <span class="uirt-muted" style="font-size:.85em">Код дає змогу зареєструватись один раз</span></div>` +
           (rows.map(r => `<div class="uirt-card" style="display:flex;gap:10px;align-items:center;padding:8px 12px;margin-bottom:6px;${r.used_at || r.is_revoked ? 'opacity:.55' : ''}">
             <code style="font-size:1.05em;flex:1">${esc(r.code)}</code>
             <span class="uirt-muted" style="font-size:.82em">${r.is_revoked ? 'відкликано' : r.used_at ? 'використав ' + esc(r.used_by_email || '') : 'вільний · ' + dt(r.created_at)}</span>
-            ${!r.used_at && !r.is_revoked ? `<button class="uirt-btn ghost" data-cp="${esc(r.code)}">Копіювати</button><button class="uirt-btn ghost" data-rv="${r.id}">✕</button>` : ''}</div>`).join('') || '<span class="uirt-muted">Кодів ще немає</span>');
-        el.querySelector('[data-gen]').onclick = async () => { try { const r = await RT.api('/api/access-codes', { method: 'POST' }); navigator.clipboard?.writeText(r.code).catch(() => {}); RT.toast('✓ Код ' + r.code + ' (скопійовано)'); load(); } catch (e) { RT.toast(e.message, true); } };
+            ${!r.used_at && !r.is_revoked ? `<button class="uirt-btn ghost" data-cp="${esc(r.code)}">Копіювати</button>${man ? `<button class="uirt-btn ghost" data-rv="${r.id}">✕</button>` : ''}` : ''}</div>`).join('') || '<span class="uirt-muted">Кодів ще немає</span>');
+        const gen = el.querySelector('[data-gen]');
+        if (gen) gen.onclick = async () => { try { const r = await RT.api('/api/access-codes', { method: 'POST' }); navigator.clipboard?.writeText(r.code).catch(() => {}); RT.toast('✓ Код ' + r.code + ' (скопійовано)'); load(); } catch (e) { RT.toast(e.message, true); } };
         el.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.cp).then(() => RT.toast('Скопійовано')).catch(() => prompt('Код:', b.dataset.cp)));
         el.querySelectorAll('[data-rv]').forEach(b => b.onclick = async () => { if (confirm('Відкликати код?')) { await RT.api('/api/access-codes/' + b.dataset.rv, { method: 'DELETE' }).catch(e => RT.toast(e.message, true)); load(); } });
       };
@@ -2305,7 +2355,7 @@
     label: 'Запити на скидання пароля', icon: '🔐', group: 'admin',
     props: [{ k: 'empty', label: 'Текст, коли запитів немає', type: 'text', def: 'Запитів немає' }],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'users.password')) return;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/password-requests'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
@@ -2330,21 +2380,22 @@
     label: 'Кошик — файли без запису', icon: '🧩', group: 'admin',
     props: [{ k: 'hint', label: 'Пояснення', type: 'bool', def: true }],
     async render(el, p, ctx) {
-      if (only(el, ctx, ADM)) return;
+      if (needCap(el, ctx, 'orphans.view')) return;
       const load = async () => {
         let rows;
         try { rows = await RT.api('/api/trash/orphans'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         el.innerHTML = (p.hint ? '<div class="uirt-muted" style="font-size:.85em;margin-bottom:8px">Файли в кошику, про які база вже нічого не пам’ятає (напр. після збою). Їх можна повернути в архів або стерти.</div>' : '') +
-          (rows.length ? `<button class="uirt-btn" data-all style="margin-bottom:8px">↩ Повернути всі (${rows.length})</button>` : '') +
+          (rows.length && RT.can('orphans.manage', ctx.role) ? `<button class="uirt-btn" data-all style="margin-bottom:8px">↩ Повернути всі (${rows.length})</button>` : '') +
           (rows.map(r => {
             const name = r.name || r;
             return `<div class="uirt-card" data-n="${esc(name)}" style="display:flex;gap:10px;align-items:center;padding:8px 12px;margin-bottom:6px">
             <img src="/api/trash/orphans/thumb?name=${encodeURIComponent(name)}" loading="lazy" style="width:48px;height:48px;object-fit:cover;border-radius:6px;background:var(--u-border)">
             <div style="flex:1;overflow-wrap:anywhere">${esc(name)}${r.size ? ` <span class="uirt-muted">${sz(r.size)}</span>` : ''}</div>
-            <button class="uirt-btn ghost" data-rs>↩</button><button class="uirt-btn ghost" data-pg>✕</button></div>`;
+            ${RT.can('orphans.manage', ctx.role) ? '<button class="uirt-btn ghost" data-rs>↩</button><button class="uirt-btn ghost" data-pg>✕</button>' : ''}</div>`;
           }).join('') || '<span class="uirt-muted">Таких файлів немає</span>');
         el.querySelectorAll('[data-n]').forEach(c => {
           const n = encodeURIComponent(c.dataset.n);
+          if (!c.querySelector('[data-rs]')) return;
           c.querySelector('[data-rs]').onclick = async () => { try { await RT.api('/api/trash/orphans/restore?name=' + n, { method: 'POST' }); c.remove(); } catch (e) { RT.toast(e.message, true); } };
           c.querySelector('[data-pg]').onclick = async () => { if (confirm('Стерти назавжди?')) { try { await RT.api('/api/trash/orphans?name=' + n, { method: 'DELETE' }); c.remove(); } catch (e) { RT.toast(e.message, true); } } };
         });
@@ -2805,7 +2856,7 @@
     try { me = await RT.api('/api/auth/me'); } catch (e) { /* */ }
     if (!me || !me.authenticated) { await RT.renderLogin(root, layout); return; }
     RT.onUnauthorized = () => location.reload();
-    await RT.loadAppBlocks();
+    await Promise.all([RT.loadAppBlocks(), RT.loadPerms()]);
     const role = me.role || (me.is_admin ? 'admin' : 'user');
     const pages = layout.pages.filter(pg => RT.canSee(pg, role));
     if (!pages.length) { root.innerHTML = '<div class="uirt-page"><div class="uirt-block uirt-muted">Для твоєї ролі тут немає сторінок.</div></div>'; return; }

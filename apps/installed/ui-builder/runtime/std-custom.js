@@ -116,7 +116,7 @@
     const pg = (L.pages || []).find(p => 'cp-' + p.id === pid);
     const el = document.getElementById('page-' + pid);
     if (!RT || !pg || !el) return;
-    await RT.loadAppBlocks();
+    await RT.loadAppBlocks(); if (!RT._permsLoaded) { RT._permsLoaded = true; await RT.loadPerms(); }
     RT.injectCss('uirt-base', RT.baseCss);
     el.innerHTML = '<div class="uirt-root uirt-in-std"><div class="uirt-page"></div></div>';
     const page = el.querySelector('.uirt-page');

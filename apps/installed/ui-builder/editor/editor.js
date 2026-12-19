@@ -1243,7 +1243,7 @@
       return;
     }
     E.me = me;
-    await RT.loadAppBlocks();
+    await Promise.all([RT.loadAppBlocks(), RT.loadPerms()]);
     RT.startBadges();
     shell();
     const qs = new URLSearchParams(location.search);

@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request as flask_request
 
 
 from core.auth import OWNER_ID, ROLES, admin_required, current_user_id, is_owner
+from core.permissions import perm_required
 from core.db import get_db, q, qq
 
 bp = Blueprint("users", __name__)
@@ -19,8 +20,32 @@ def api_users_list_simple():
     return jsonify(rows)
 
 
-@bp.route("/api/users/list-full")
+# ── права: хто (крім адміна) що може ────────────────────────────────
+
+@bp.route("/api/permissions")
 @admin_required
+def api_permissions():
+    from core import permissions as P
+    return jsonify({"caps": [{"key": k, "group": g, "label": l} for k, g, l, _d in P.CAPS],
+                    "settings": P.settings(), "roles": list(P.ROLES_OPEN)})
+
+
+@bp.route("/api/permissions", methods=["POST"])
+@admin_required
+def api_permissions_save():
+    from core import permissions as P
+    return jsonify({"ok": True, "settings": P.save(flask_request.get_json(silent=True) or {})})
+
+
+@bp.route("/api/permissions/me")
+def api_permissions_me():
+    from core import permissions as P
+    from core.auth import current_role
+    return jsonify({"role": current_role(), "caps": sorted(P.my_caps())})
+
+
+@bp.route("/api/users/list-full")
+@perm_required("users.view")
 def api_users_list_full():
     """Повний список юзерів з датами — тільки для адміна."""
     db   = get_db()
@@ -40,7 +65,7 @@ def api_users_list_full():
 
 
 @bp.route("/api/users/<int:user_id>", methods=["DELETE"])
-@admin_required
+@perm_required("users.delete")
 def api_users_delete(user_id):
     """Видаляє обліковий запис юзера. Не можна видалити самого себе, і не
     можна лишити архів взагалі без жодного адміна."""
@@ -72,7 +97,7 @@ def api_users_delete(user_id):
 
 
 @bp.route("/api/users/<int:user_id>/role", methods=["POST"])
-@admin_required
+@perm_required("users.role")
 def api_users_set_role(user_id):
     """
     Роль користувача: user / moderator / admin. Свою роль змінити не можна
@@ -107,7 +132,7 @@ def api_users_set_role(user_id):
 # ── Журнал модераторів ────────────────────────────────────────────────
 
 @bp.route("/api/modlog")
-@admin_required
+@perm_required("modlog.view")
 def api_modlog_list():
     from core import modlog
     args = flask_request.args
@@ -122,7 +147,7 @@ def api_modlog_list():
 
 
 @bp.route("/api/modlog/<int:entry_id>/kept")
-@admin_required
+@perm_required("modlog.view")
 def api_modlog_kept(entry_id):
     """Картинка, відхилена з черги «На перевірку» (лежить у теці для відміни)."""
     import json
@@ -146,7 +171,7 @@ def api_modlog_kept(entry_id):
 
 
 @bp.route("/api/modlog/<int:entry_id>/undo", methods=["POST"])
-@admin_required
+@perm_required("modlog.undo")
 def api_modlog_undo(entry_id):
     from core import modlog
     try:

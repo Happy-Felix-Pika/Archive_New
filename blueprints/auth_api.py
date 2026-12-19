@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from core.auth import admin_required, any_users_exist, current_user, get_user_settings, merge_user_settings
 from core.config import load_config, save_config
+from core.permissions import perm_required
 from core.db import get_db, q, qq
 from core.db_schema import ensure_tables
 
@@ -285,7 +286,7 @@ def api_db_setup():
 # ── Коди допуску (тільки адмін) ────────────────────────────────────────────
 
 @bp.route("/api/access-codes", methods=["GET"])
-@admin_required
+@perm_required("codes.view")
 def api_access_codes_list():
     try:
         db   = get_db()
@@ -307,7 +308,7 @@ def api_access_codes_list():
 
 
 @bp.route("/api/access-codes", methods=["POST"])
-@admin_required
+@perm_required("codes.manage")
 def api_access_codes_create():
     try:
         code = secrets.token_urlsafe(9)  # короткий, зручний для передачі код
@@ -325,7 +326,7 @@ def api_access_codes_create():
 
 
 @bp.route("/api/access-codes/<int:code_id>", methods=["DELETE"])
-@admin_required
+@perm_required("codes.manage")
 def api_access_codes_revoke(code_id):
     """Відкликає (деактивує) код допуску. Використані коди теж можна відкликати
     заднім числом — просто прибирається сам запис якщо ще не використаний,
