@@ -1027,3 +1027,38 @@ pending.approveAll/rejectAll/rejectNear, dup.scanAll/autoResolve/clear; sourcefi
 
 `/ui/<id>` відкриває будь-який увімкнений інтерфейс, не роблячи його активним
 (напр. стандартний з налаштуваннями, поки активний свій).
+
+**Цифри на кнопках (лічильники).** Поле «Цифра на кнопці / біля назви» є в кнопках,
+шапці, меню, вкладках і пунктах меню стандартного. Значення — ключ лічильника:
+
+| ключ | що рахує | звідки (GET) |
+|---|---|---|
+| `chat` | непрочитані в чаті (застосунок chat) | `/api/chat/unread-count` → `count` |
+| `pending` | файли на перевірку (duplicates) | `/api/pending?limit=1` → `total` |
+| `dups` | пари дублікатів (duplicates) | `/api/duplicate-scan` → довжина списку |
+| `tagsugg` | запропоновані теги | `/api/tag-suggestions` → довжина `items` |
+| `sources` | джерела на підтвердження (sourcefind) | `/api/apps/sourcefind/review` → довжина |
+| `reviewAll` | усе «на перевірку» разом | сума `pending + dups + tagsugg + sources` |
+| `jobs` | фонові задачі, що йдуть | `/api/jobs?limit=50` → `status` = running / pending |
+| `pwreq` | запити на скидання пароля | `/api/password-requests` → довжина |
+
+**Свій запит до API** — ключ `api:<адреса>#<що взяти>` (у редакторі: «🔧 Свій запит до
+API…», там же перевірка, приклади й довідник). «Що взяти»:
+
+- порожньо — саме число; список → його довжина; об'єкт → `count` / `total` / довжина `items`;
+- `total`, `a.b.c` — поле за шляхом (якщо там список — його довжина);
+- `status=running|pending` — скільки записів у списку мають таке значення (`null`, `true` теж);
+- `items:status=new` — те саме для списку в полі `items`;
+- `sum:cnt` / `sum:items.cnt` — сума поля по списку.
+
+Приклади: `api:/api/artists#sum:total_files` (файлів у всіх авторів), `api:/api/artists#is_fav=true`,
+`api:/api/trash` (у кошику), `api:/api/pools#sum:cnt`, `api:/api/gallery/ids#ids`,
+`api:/api/status#queue`, `api:/api/access-codes#used_at=null`, `api:/api/tag-suggestions/count#count`.
+Запит іде від імені того, хто дивиться (нема доступу — нема цифри), оновлення раз на 20 с.
+Застосунок додає свій лічильник у `ui/blocks.js`:
+`UIRT.counters.myKey = {label, app: '<id>', src: 'опис', get: async () => число}`.
+
+**Один блок на кількох сторінках.** Будь-якому блоку можна дати «Свій ID» (`uid`, поле
+в «Загальне»). Блок `ref` («🔗 Блок за ID», `props.ref = uid`) показує той самий блок
+на іншій сторінці: змінюєш оригінал — змінюється всюди. Ширина, місце й «кому видно» — свої
+в кожної копії. `UIRT.findUid(layout, uid)`, `UIRT.allUids(layout)`.
