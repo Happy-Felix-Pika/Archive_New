@@ -242,6 +242,8 @@ def _refresh_runtimes():
     """Нова версія рушія (оновили образ) — підкладаємо її в усі зібрані інтерфейси."""
     for aid in _user_ids():
         man = _read_manifest(aid) or {}
+        if not man.get("builder"):
+            continue  # зроблений руками (напр. копія стандартного) — не чіпаємо
         ui = os.path.join(_udir(), aid, "ui")
         try:
             shutil.copyfile(RUNTIME, os.path.join(ui, "runtime.js"))
