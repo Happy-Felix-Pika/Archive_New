@@ -26,6 +26,7 @@
 """
 
 import json
+import os
 import threading
 import time
 import traceback
@@ -34,6 +35,13 @@ from core.db import get_db, q, qq
 
 # type -> функція-виконавець
 _HANDLERS: dict[str, callable] = {}
+# type -> «смуга»: задачі однієї смуги йдуть строго по черзі, різних — паралельно.
+# За замовчуванням смуга = тип (дві однакові задачі разом не підуть).
+_LANES: dict[str, str] = {}
+_busy_lanes: set = set()
+_claim_lock = threading.Lock()
+# Скільки задач може йти одночасно (різних смуг)
+WORKERS = max(1, int(os.environ.get("ARCHIVE_JOB_WORKERS") or 3))
 
 _worker_started = False
 _worker_lock = threading.Lock()
@@ -41,9 +49,34 @@ _worker_lock = threading.Lock()
 POLL_SECONDS = 2
 
 
-def register_handler(job_type: str, fn):
-    """Прив'язати виконавця до типу задачі. Викликається при завантаженні застосунку."""
+def register_handler(job_type: str, fn, lane: str | None = None):
+    """Прив'язати виконавця до типу задачі. Викликається при завантаженні застосунку.
+
+    lane — спільна черга для кількох типів, які не можна запускати разом
+    (напр. ручний запуск архіватора й нічне авто-оновлення — один процес)."""
     _HANDLERS[job_type] = fn
+    _LANES[job_type] = lane or job_type
+
+
+def lane_of(job_type: str) -> str:
+    return _LANES.get(job_type, job_type)
+
+
+def queue_position(job_id: int) -> int:
+    """Скільки задач тієї ж смуги стоїть попереду (виконувана — теж рахується)."""
+    row = get_job(job_id)
+    if not row:
+        return 0
+    lane = lane_of(row["type"])
+    types = [t for t in _HANDLERS if lane_of(t) == lane] or [row["type"]]
+    ph = ",".join(["%s"] * len(types))
+    db = get_db()
+    try:
+        r = q(db, f"""SELECT COUNT(*) AS n FROM jobs WHERE type IN ({ph}) AND id < %s
+                      AND status IN ('pending','running')""", (*types, job_id))
+        return int(r["n"]) if r else 0
+    finally:
+        db.close()
 
 
 def registered_types() -> list:
@@ -186,26 +219,44 @@ def _claim_next() -> dict | None:
 
     Позначаємо 'running' тим самим запитом, яким і вибираємо, щоб дві
     копії воркера (напр. після перезапуску) не схопили одну задачу.
+    Найстаріша задача, чия смуга зараз вільна: задачі однієї смуги — по
+    черзі, різних — паралельно (кількома воркерами).
     """
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            cur.execute("""SELECT id, type FROM jobs
-                           WHERE status='pending' ORDER BY id LIMIT 1""")
-            row = cur.fetchone()
-            if not row:
-                return None
-            cur.execute("""UPDATE jobs SET status='running', started_at=NOW()
-                           WHERE id=%s AND status='pending'""", (row["id"],))
-            if cur.rowcount == 0:
-                return None          # хтось випередив
-        db.commit()
-        return row
-    finally:
-        db.close()
+    with _claim_lock:
+        db = get_db()
+        try:
+            with db.cursor() as cur:
+                cur.execute("""SELECT id, type FROM jobs
+                               WHERE status='pending' ORDER BY id LIMIT 200""")
+                rows = cur.fetchall()
+                row = None
+                for r in rows:
+                    if r["type"] not in _HANDLERS or lane_of(r["type"]) not in _busy_lanes:
+                        row = r
+                        break
+                if not row:
+                    return None
+                cur.execute("""UPDATE jobs SET status='running', started_at=NOW()
+                               WHERE id=%s AND status='pending'""", (row["id"],))
+                if cur.rowcount == 0:
+                    return None          # хтось випередив
+            db.commit()
+            if row["type"] in _HANDLERS:
+                _busy_lanes.add(lane_of(row["type"]))
+            return row
+        finally:
+            db.close()
 
 
 def _run_one(row: dict):
+    try:
+        _run_one_inner(row)
+    finally:
+        with _claim_lock:
+            _busy_lanes.discard(lane_of(row["type"]))
+
+
+def _run_one_inner(row: dict):
     job_id, job_type = row["id"], row["type"]
     handler = _HANDLERS.get(job_type)
     if not handler:
@@ -253,7 +304,8 @@ def start_worker():
         if _worker_started:
             return
         _worker_started = True
-    threading.Thread(target=_worker_loop, daemon=True, name="jobs-worker").start()
+    for i in range(WORKERS):
+        threading.Thread(target=_worker_loop, daemon=True, name=f"jobs-worker-{i + 1}").start()
 
 
 def recover_stuck_jobs():

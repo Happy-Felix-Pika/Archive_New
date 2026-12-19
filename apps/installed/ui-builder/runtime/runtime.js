@@ -756,15 +756,15 @@
     ],
     render(el, p, ctx) {
       if (only(el, ctx, MODR)) return;
-      const ICON = { running: '⏳', queued: '🕒', done: '✓', failed: '✕', error: '✕', cancelled: '⊘' };
+      const ICON = { running: '⏳', pending: '🕒', done: '✓', failed: '✕', error: '✕', cancelled: '⊘' };
       const draw = async () => {
         let rows = [];
         try { rows = await RT.api('/api/jobs?limit=' + Math.max(1, +p.limit || 15)); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         el.innerHTML = rows.length ? '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(j => `<div class="uirt-card" style="padding:9px 12px">
           <div style="display:flex;gap:8px;align-items:center"><b>${ICON[j.status] || '•'} ${esc(j.type || j.kind || 'задача')}</b>
             <span class="uirt-muted" style="font-size:.82em">${dt(j.created_at)}</span><span style="margin-left:auto">${j.progress != null ? j.progress + '%' : ''}</span>
-            ${p.cancel && ['running', 'queued'].includes(j.status) ? `<button class="uirt-btn ghost" data-c="${j.id}">Скасувати</button>` : ''}</div>
-          ${['running', 'queued'].includes(j.status) ? `<div style="height:4px;background:var(--u-border);border-radius:3px;margin-top:6px"><div style="height:100%;width:${+j.progress || 0}%;background:var(--u-accent);border-radius:3px"></div></div>` : ''}
+            ${p.cancel && ['running', 'pending'].includes(j.status) ? `<button class="uirt-btn ghost" data-c="${j.id}">Скасувати</button>` : ''}</div>
+          ${['running', 'pending'].includes(j.status) ? `<div style="height:4px;background:var(--u-border);border-radius:3px;margin-top:6px"><div style="height:100%;width:${+j.progress || 0}%;background:var(--u-accent);border-radius:3px"></div></div>` : ''}
           ${j.message || j.error ? `<div class="${j.error ? 'uirt-err' : 'uirt-muted'}" style="font-size:.85em;margin-top:4px">${esc(j.error || j.message)}</div>` : ''}</div>`).join('') + '</div>'
           : '<span class="uirt-muted">Задач ще не було</span>';
         el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => busy(b, async () => { await RT.api(`/api/jobs/${b.dataset.c}/cancel`, { method: 'POST' }); draw(); }));

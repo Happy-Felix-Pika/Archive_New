@@ -95,8 +95,8 @@
           const c = await RT.api('/api/artists/check-name?name=' + encodeURIComponent(name)).catch(() => ({}));
           const target = c.exists ? c.artist_name : name;
           if (!confirm(c.exists ? `«${name}» — це «${c.artist_name}» в архіві. Докачати нове?` : `Завантажити все автора «${name}» в архів?`)) return;
-          await RT.api('/api/run', { method: 'POST', body: { artist: target } });
-          st.textContent = `⬇ Завантаження «${target}» запущено — прогрес у «Запуску»`;
+          const r = await RT.api('/api/run', { method: 'POST', body: { artist: target } });
+          st.textContent = r.queued ? `🕒 «${target}» — у черзі (перед ним ще ${r.queued})` : `⬇ Завантаження «${target}» запущено — прогрес у «Запуску»`;
         } catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
       };
       bar.onsubmit = e => { e.preventDefault(); mode = 'search'; page = 1; run(); };

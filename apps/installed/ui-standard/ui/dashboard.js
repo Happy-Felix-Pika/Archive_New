@@ -6538,6 +6538,12 @@ window.fetch = async function(...args) {
   if (res.status === 401 && !String(args[0]).includes('/api/auth/')) {
     showAuthScreen();
   }
+  // Архіватор зайнятий — запуск не відкидається, а стає в чергу: кажемо про це
+  if (res.ok && /\/api\/run$/.test(String(args[0])) && (args[1] || {}).method === 'POST') {
+    res.clone().json().then(d => {
+      if (d && d.queued) setTimeout(() => toast(`🕒 Поставлено в чергу — перед ним ще ${d.queued}. Почнеться саме.`, 'ok'), 400);
+    }).catch(() => {});
+  }
   return res;
 };
 

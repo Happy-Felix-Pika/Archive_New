@@ -77,9 +77,9 @@ class _Jobs:
     def _full(self, name):
         return name if name.startswith(f"{self._app_id}.") else f"{self._app_id}.{name}"
 
-    def register(self, name, fn):
+    def register(self, name, fn, lane=None):
         from core.jobs import register_handler
-        register_handler(self._full(name), fn)
+        register_handler(self._full(name), fn, lane=self._full(lane) if lane else None)
 
     def create(self, name, params=None, user_id=None):
         from core.jobs import create_job
