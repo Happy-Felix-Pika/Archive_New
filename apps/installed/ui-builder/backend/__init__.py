@@ -65,6 +65,7 @@ def _index_html(app_id, name) -> str:
 </head>
 <body>
 <div id="uirt-root"></div>
+<script>window.__UIB_APP_ID__ = {json.dumps(app_id)};</script>
 <script src="/i18n.js"></script>
 <script src="/static/i18n.js?v=3"></script>
 <script src="/apps/{app_id}/ui/runtime.js?v={v}"></script>
@@ -92,7 +93,7 @@ def _std_index(app_id, layout) -> str | None:
         return None
     v = _runtime_ver()
     data = json.dumps(layout, ensure_ascii=False).replace("</", "<\\/")
-    inject = (f'<script>window.__STD_LAYOUT__ = {data};</script>\n'
+    inject = (f'<script>window.__STD_LAYOUT__ = {data}; window.__UIB_APP_ID__ = {json.dumps(app_id)};</script>\n'
               f'<script src="/apps/{app_id}/ui/runtime.js?v={v}"></script>\n'
               f'<script src="/apps/{app_id}/ui/std-custom.js?v={v}"></script>\n')
     if layout.get("js"):
