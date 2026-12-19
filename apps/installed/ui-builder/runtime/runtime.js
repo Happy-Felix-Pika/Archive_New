@@ -2655,23 +2655,76 @@
     return ctx;
   };
 
+  // Вхід / реєстрація (за кодом допуску) / забули пароль / нове посилання для скидання — як у стандартному
   RT.renderLogin = async function (root, layout) {
     const name = await RT.siteName();
-    root.innerHTML = `<div class="uirt-login"><form class="uirt-card">
-      <div style="font-size:1.4em;font-weight:700;margin-bottom:6px">${esc(name)}</div>
-      <input class="uirt-input" type="email" name="email" placeholder="Email" required autocomplete="username">
-      <input class="uirt-input" type="password" name="password" placeholder="Пароль" required autocomplete="current-password">
-      <button class="uirt-btn">Увійти</button><div class="uirt-err"></div></form></div>`;
-    const f = root.querySelector('form');
-    f.onsubmit = async e => {
-      e.preventDefault();
-      const err = f.querySelector('.uirt-err');
-      err.textContent = '';
-      try {
-        await RT.api('/api/auth/login', { method: 'POST', body: { email: f.email.value, password: f.password.value } });
-        location.reload();
-      } catch (x) { err.textContent = x.message; }
+    let me = {};
+    try { me = await RT.api('/api/auth/me'); } catch (e) { /* */ }
+    const first = me && me.any_users_exist === false;
+    const resetToken = new URLSearchParams(location.search).get('reset');
+    let tab = resetToken ? 'reset' : first ? 'register' : 'login';
+    const draw = () => {
+      const T = (k, l) => `<button type="button" data-tab="${k}" class="uirt-btn ${tab === k ? '' : 'ghost'}" style="flex:1">${l}</button>`;
+      root.innerHTML = `<div class="uirt-login"><form class="uirt-card" autocomplete="on">
+        <div style="font-size:1.4em;font-weight:700;margin-bottom:6px">${esc(name)}</div>
+        ${tab === 'reset' ? '' : `<div style="display:flex;gap:6px;margin-bottom:4px">${T('login', 'Вхід')}${T('register', 'Реєстрація')}</div>`}
+        ${tab === 'login' ? `
+          <input class="uirt-input" type="email" name="email" placeholder="Email" required autocomplete="username">
+          <input class="uirt-input" type="password" name="password" placeholder="Пароль" required autocomplete="current-password">
+          <button class="uirt-btn">Увійти</button>
+          <a href="#" data-tab="forgot" style="font-size:.85em;text-align:center">Забули пароль?</a>` : ''}
+        ${tab === 'register' ? `
+          ${first ? '<div class="uirt-muted" style="font-size:.85em">Ти перший — станеш адміністратором, код не потрібен.</div>' : ''}
+          <input class="uirt-input" name="display_name" placeholder="Ім’я (як тебе показувати)" autocomplete="nickname">
+          <input class="uirt-input" type="email" name="email" placeholder="Email" required autocomplete="username">
+          <input class="uirt-input" type="password" name="password" placeholder="Пароль (мінімум 8 символів)" required minlength="8" autocomplete="new-password">
+          <input class="uirt-input" name="access_code" placeholder="Код допуску${first ? ' (не потрібен)' : ''}" ${first ? '' : 'required'} autocomplete="off">
+          <button class="uirt-btn">Зареєструватися</button>
+          ${first ? '' : '<div class="uirt-muted" style="font-size:.8em">Код допуску дає адміністратор архіву.</div>'}` : ''}
+        ${tab === 'forgot' ? `
+          <div class="uirt-muted" style="font-size:.85em">Впиши свою пошту — прийде посилання для нового пароля (або запит піде адміністратору).</div>
+          <input class="uirt-input" type="email" name="email" placeholder="Email" required autocomplete="username">
+          <button class="uirt-btn">Надіслати</button>
+          <a href="#" data-tab="login" style="font-size:.85em;text-align:center">← Назад до входу</a>` : ''}
+        ${tab === 'reset' ? `
+          <div class="uirt-muted" style="font-size:.85em">Новий пароль</div>
+          <input class="uirt-input" type="password" name="password" placeholder="Новий пароль (мінімум 8 символів)" required minlength="8" autocomplete="new-password">
+          <input class="uirt-input" type="password" name="password2" placeholder="Ще раз" required minlength="8" autocomplete="new-password">
+          <button class="uirt-btn">Зберегти пароль</button>` : ''}
+        <div class="uirt-err"></div><div class="uirt-ok" style="color:#3ccf8e;font-size:.9em"></div></form></div>`;
+      const f = root.querySelector('form');
+      f.querySelectorAll('[data-tab]').forEach(b => b.onclick = e => { e.preventDefault(); tab = b.dataset.tab; draw(); });
+      f.onsubmit = async e => {
+        e.preventDefault();
+        const err = f.querySelector('.uirt-err'), ok = f.querySelector('.uirt-ok'), btn = f.querySelector('button:not([data-tab])');
+        err.textContent = ''; ok.textContent = '';
+        const v = k => (f.elements[k] ? f.elements[k].value.trim() : '');
+        btn.disabled = true;
+        try {
+          if (tab === 'login') {
+            await RT.api('/api/auth/login', { method: 'POST', body: { email: v('email'), password: f.elements.password.value } });
+            location.reload();
+          } else if (tab === 'register') {
+            await RT.api('/api/auth/register', { method: 'POST', body: { email: v('email'), password: f.elements.password.value, display_name: v('display_name'), access_code: v('access_code') } });
+            location.reload();
+          } else if (tab === 'forgot') {
+            const r = await RT.api('/api/auth/forgot', { method: 'POST', body: { email: v('email') } });
+            ok.textContent = (r && r.message) || 'Готово';
+          } else if (tab === 'reset') {
+            if (f.elements.password.value !== f.elements.password2.value) throw new Error('Паролі не однакові');
+            await RT.api('/api/auth/reset', { method: 'POST', body: { token: resetToken, password: f.elements.password.value } });
+            history.replaceState(null, '', location.pathname);
+            tab = 'login'; draw();
+            root.querySelector('.uirt-ok').textContent = '✓ Пароль змінено — увійди з новим';
+            return;
+          }
+        } catch (x) { err.textContent = x.message; }
+        btn.disabled = false;
+      };
+      const firstInput = f.querySelector('input');
+      if (firstInput) firstInput.focus();
     };
+    draw();
   };
 
   RT.mount = async function (root, layout) {
