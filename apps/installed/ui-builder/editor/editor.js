@@ -334,7 +334,7 @@
           <input class="uib-in" data-k="label" value="${esc(c.label || lab)}">
           <button class="uib-btn" data-u ${i ? '' : 'disabled'}>↑</button><button class="uib-btn" data-d ${i < nav.length - 1 ? '' : 'disabled'}>↓</button></div>
           <div class="uib-roles"><span class="h">Сховати від:</span>${HIDE_ROLES.map(([r, l]) => `<label><input type="checkbox" data-h="${r}" ${(c.hideFor || []).includes(r) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-          <select class="uib-in" data-k="badge" style="margin-top:6px" title="Цифра біля пункту">${RT.counterOptions().map(([v, l]) => `<option value="${esc(v)}" ${(c.badge || '') === v ? 'selected' : ''}>${v ? '🔴 ' : ''}${esc(l)}</option>`).join('')}</select></div>`;
+          <select class="uib-in" data-k="badge" style="margin-top:6px" title="Цифра біля пункту">${RT.counterOptions(c.badge).map(([v, l]) => `<option value="${esc(v)}" ${(c.badge || '') === v ? 'selected' : ''}>${v ? '🔴 ' : ''}${esc(l)}</option>`).join('')}</select></div>`;
       }).join('')}
       <button class="uib-btn" id="uib-std-reset" style="width:100%;margin-top:8px">↺ Скинути меню як у стандартному</button>`;
     S.topbar = S.topbar || [];
@@ -454,7 +454,7 @@
         <div class="uib-f"><label>id (для посилань і кнопок)</label><input class="uib-in" data-k="id" value="${esc(pg.id)}"></div>
         <div class="uib-f"><label>Кому видно</label>${rolesHtml(pg.roles)}</div>
         <div class="uib-f ck"><label><input type="checkbox" data-k="hidden" ${pg.hidden ? 'checked' : ''}> Не показувати в меню</label></div>
-        <div class="uib-f"><label>Цифра біля назви в меню</label><select class="uib-in" data-k="badge">${RT.counterOptions().map(([v, l]) => `<option value="${esc(v)}" ${(pg.badge || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+        <div class="uib-f"><label>Цифра біля назви в меню</label><select class="uib-in" data-k="badge">${RT.counterOptions(pg.badge).map(([v, l]) => `<option value="${esc(v)}" ${(pg.badge || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
         <div class="uib-row"><button class="uib-btn" data-a="open">Відкрити</button><button class="uib-btn" data-a="up" title="Вище">↑</button>
           <button class="uib-btn" data-a="down" title="Нижче">↓</button><button class="uib-btn" data-a="dup" title="Копія">⧉</button>
           <button class="uib-btn danger" data-a="del" title="Видалити">🗑</button></div></div>`).join('') +
@@ -482,7 +482,8 @@
           else if (a === 'dup') {
             const c = JSON.parse(JSON.stringify(pg));
             c.id = pg.id + '-2'; c.title = pg.title + ' (копія)';
-            c.blocks.forEach(x => x.id = RT.uid());
+            const reidP = x => { x.id = RT.uid(); delete x.uid; (x.children || []).forEach(reidP); };
+            c.blocks.forEach(reidP);
             P.splice(i + 1, 0, c); E.page = i + 1;
           } else if (a === 'del') {
             if (P.length === 1 && !isStd()) { toast('Хоча б одна сторінка має лишитись', true); E.hist.pop(); return; }
@@ -760,7 +761,7 @@
     else if (a === 'down' && i < blocks.length - 1) [blocks[i + 1], blocks[i]] = [blocks[i], blocks[i + 1]];
     else if (a === 'dup') {
       const c = JSON.parse(JSON.stringify(b));
-      const reid = x => { x.id = RT.uid(); (x.children || []).forEach(reid); };
+      const reid = x => { x.id = RT.uid(); delete x.uid; (x.children || []).forEach(reid); };
       reid(c); blocks.splice(i + 1, 0, c); E.sel = c.id;
     }
     E.sel = E.sel || id;
@@ -771,6 +772,8 @@
     const w = $(`.uib-item[data-id="${b.id}"]`);
     if (!w) { renderCanvas(); return; }
     w.replaceWith(itemEl(b));
+    // копії цього блоку («🔗 Блок за ID») на цій же сторінці — теж оновити
+    if (b.uid) $$('.uib-item').forEach(x => { const r = findBlock(x.dataset.id); if (r && r.type === 'ref' && r.props && r.props.ref === b.uid && r !== b) x.replaceWith(itemEl(r)); });
   }
 
   // ── права панель: властивості ──────────────────────────────────────
@@ -795,6 +798,17 @@
           w.querySelectorAll('[data-r]').forEach(x => { x.checked = x.dataset.r === '' ? !obj[f.k].length : obj[f.k].includes(x.dataset.r); });
           onChange();
         });
+      } else if (f.type === 'uid') {
+        const all = RT.allUids(E.layout);
+        w.innerHTML = lab + `<select class="uib-in"><option value="">— обери —</option>${all.map(x => { const d = RT.blocks[x.b.type] || {}; return `<option value="${esc(x.uid)}" ${x.uid === v ? 'selected' : ''}>${esc(x.uid)} — ${esc(d.icon || '')} ${esc(d.label || x.b.type)} (${esc(x.page.title)})</option>`; }).join('')}</select>
+          ${all.length ? '' : '<div class="h">Поки жоден блок не має «Свого ID». Відкрий потрібний блок і впиши ID внизу його налаштувань.</div>'}
+          <button class="uib-btn" style="margin-top:6px" data-jump>✎ Редагувати оригінал</button>`;
+        w.querySelector('select').onchange = e => { obj[f.k] = e.target.value; onChange(); };
+        w.querySelector('[data-jump]').onclick = () => {
+          const x = all.find(y => y.uid === obj[f.k]);
+          if (!x) { toast('Спершу обери блок', true); return; }
+          E.page = E.layout.pages.indexOf(x.page); E.sel = x.b.id; renderAll();
+        };
       } else if (f.type === 'page') {
         w.innerHTML = lab + `<select class="uib-in"><option value="">—</option>${E.layout.pages.map(pg => `<option value="${esc(pg.id)}" ${pg.id === v ? 'selected' : ''}>${esc(pg.icon || '')} ${esc(pg.title)}</option>`).join('')}<option value="?" ${v === '?' ? 'selected' : ''}>❓ спитати при натисканні</option></select>` + h;
         w.querySelector('select').onchange = e => { obj[f.k] = e.target.value; onChange(); };
@@ -870,7 +884,8 @@
     const id = 'f-' + f.k;
     switch (f.type) {
       case 'action': case 'items': case 'page': return `<div class="uib-f" data-cx="${f.k}"></div>`;
-      case 'counter': return fieldHtml({ ...f, type: 'select', options: RT.counterOptions() }, v ?? '');
+      case 'counter': return fieldHtml({ ...f, type: 'select', options: RT.counterOptions(v), hint: f.hint || '🔧 «Свій запит до API…» — цифра з будь-якої адреси API · 📖 довідник у тому ж вікні' }, v ?? '');
+      case 'uid': return `<div class="uib-f" data-cx="${f.k}"></div>`;
       case 'bool': return `<div class="uib-f ck"><label><input type="checkbox" data-f="${f.k}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>${h}</div>`;
       case 'select': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><select class="uib-in" id="${id}" data-f="${f.k}">${f.options.map(([o, l]) => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${h}</div>`;
       case 'textarea': return `<div class="uib-f"><label for="${id}">${esc(f.label)}</label><textarea class="uib-in" id="${id}" data-f="${f.k}">${esc(v)}</textarea>${h}</div>`;
@@ -916,6 +931,13 @@
         push();
         let v = inp.type === 'checkbox' ? inp.checked : inp.value;
         if (inp.type === 'number' || inp.type === 'range') v = +v || 0;
+        if (k === 'uid') {
+          v = String(v).trim();
+          const clash = v && RT.allUids(E.layout).find(x => x.uid === v && x.b !== b);
+          inp.style.outline = clash ? '2px solid #ef4444' : '';
+          inp.title = clash ? 'Такий ID уже має інший блок' : '';
+          if (clash) return;
+        }
         if (common.has(k)) b[k] = v; else b.props[k] = v;
         const rv = $(`[data-rv="${k}"]`, R);
         if (rv) rv.textContent = v;
@@ -944,6 +966,95 @@
   }
 
   // ── відкрити / зберегти ────────────────────────────────────────────
+  // ── свій лічильник з API: будь-який <select> лічильника, вибрали «🔧 Свій запит…» ──
+  const API_EXAMPLES = [
+    ['/api/pending?limit=1', 'total', 'Файли на перевірку'],
+    ['/api/tag-suggestions/count', 'count', 'Запропоновані теги'],
+    ['/api/chat/unread-count', 'count', 'Непрочитані в чаті'],
+    ['/api/duplicate-scan', '', 'Пари дублікатів'],
+    ['/api/trash', '', 'Файлів у кошику'],
+    ['/api/trash/orphans', '', 'Файли-сироти'],
+    ['/api/artists', '', 'Авторів в архіві'],
+    ['/api/artists', 'sum:total_files', 'Файлів у всіх авторів разом'],
+    ['/api/artists', 'is_fav=true', 'Улюблених авторів'],
+    ['/api/artists', 'sum:pending_count', 'Чекають перевірки по всіх авторах'],
+    ['/api/favorite-artists', '', 'Мої улюблені автори'],
+    ['/api/fav-folders', '', 'Улюблені папки'],
+    ['/api/pools', '', 'Пулів'],
+    ['/api/pools', 'sum:cnt', 'Файлів у пулах'],
+    ['/api/tags', '', 'Тегів'],
+    ['/api/gallery/ids', 'ids', 'Артів у стрічці (що бачу я)'],
+    ['/api/recent', '', 'Останні завантажені (до ліміту списку)'],
+    ['/api/jobs?limit=50', 'status=running|pending', 'Фонові задачі, що йдуть'],
+    ['/api/jobs?limit=50', 'status=failed', 'Задачі з помилкою (з останніх 50)'],
+    ['/api/status', 'running', 'Архіватор працює (1/0)'],
+    ['/api/status', 'queue', 'Черга архіватора'],
+    ['/api/users/list', '', 'Користувачів (admin)'],
+    ['/api/password-requests', '', 'Запити на скидання пароля (admin)'],
+    ['/api/access-codes', 'used_at=null', 'Невикористані коди доступу (admin)'],
+    ['/api/modlog', 'total', 'Записів у журналі модерації'],
+    ['/api/shares', '', 'Мої поширення'],
+    ['/api/external-archives', '', 'Підключені чужі архіви'],
+  ];
+  function counterHelpHtml() {
+    return `<div class="uib-grp">Готові лічильники (у списку)</div>
+      <table class="uib-tbl">${Object.entries(RT.counters).map(([k, c]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(c.label)}</td><td class="h">${esc(c.src || 'від застосунку ' + (c.app || ''))}</td></tr>`).join('')}</table>
+      <div class="uib-grp">Як писати «що взяти»</div>
+      <div class="uib-hint" style="margin-top:0">
+        <b>порожньо</b> — саме число; якщо прийшов список — скільки в ньому; якщо об'єкт — його count / total / items<br>
+        <b>total</b>, <b>a.b.c</b> — поле (якщо там список — його довжина)<br>
+        <b>status=running|pending</b> — скільки записів у списку з таким значенням (<code>null</code>, <code>true</code> теж можна)<br>
+        <b>items:status=new</b> — те саме для списку всередині поля items<br>
+        <b>sum:cnt</b> — сума поля по списку (<b>sum:items.cnt</b> — у полі items)<br>
+        Запит іде від імені того, хто дивиться: кому API не дає доступу — той цифри не бачить. Оновлюється раз на 20 с.</div>`;
+  }
+  function apiCounterDialog(cur, done) {
+    const a = RT.parseApiCounter(cur) || { path: '', field: '' };
+    const m = modal(`<h3>🔧 Цифра з API</h3>
+      <div class="uib-f"><label>Адреса (GET)</label><input class="uib-in" data-p placeholder="/api/pending?limit=1" value="${esc(a.path)}"></div>
+      <div class="uib-f"><label>Що взяти з відповіді (порожньо — само)</label><input class="uib-in" data-fl placeholder="total" value="${esc(a.field)}"></div>
+      <div class="uib-row"><button class="uib-btn" data-t>▶ Перевірити</button><span data-res class="uib-hint" style="margin:0"></span></div>
+      <pre data-raw style="max-height:140px;overflow:auto;font-size:11px;background:#0005;padding:8px;border-radius:8px;display:none;white-space:pre-wrap"></pre>
+      <div class="uib-grp">Приклади — клікни</div>
+      <div class="uib-list">${API_EXAMPLES.map(([p, f, l], i) => `<div class="uib-list-item" style="cursor:pointer;padding:6px 10px" data-ex="${i}"><div style="flex:1">${esc(l)}<div class="d"><code>${esc(p)}</code>${f ? ' → <code>' + esc(f) + '</code>' : ''}</div></div></div>`).join('')}</div>
+      <details style="margin-top:10px"><summary>📖 Довідник: усі цифри і як вони рахуються</summary>${counterHelpHtml()}</details>
+      <div class="uib-row" style="justify-content:flex-end;margin-top:12px"><button class="uib-btn" data-x>Скасувати</button><button class="uib-btn primary" data-ok>Готово</button></div>`);
+    const P = $('[data-p]', m), F = $('[data-fl]', m);
+    const test = async () => {
+      const r = $('[data-res]', m), raw = $('[data-raw]', m);
+      if (!P.value.trim().startsWith('/')) { r.textContent = 'Адреса має починатись з /api/…'; return; }
+      r.textContent = '…';
+      try {
+        const data = await RT.api(P.value.trim());
+        r.innerHTML = 'Буде: <b style="font-size:16px">' + esc(String(RT.apiCounterValue(data, F.value.trim()))) + '</b>';
+        raw.style.display = ''; raw.textContent = JSON.stringify(data, null, 1).slice(0, 3000);
+      } catch (e) { r.textContent = '✕ ' + e.message; raw.style.display = 'none'; }
+    };
+    $('[data-t]', m).onclick = test;
+    $$('[data-ex]', m).forEach(x => x.onclick = () => { const [p, f] = API_EXAMPLES[+x.dataset.ex]; P.value = p; F.value = f; test(); });
+    $('[data-x]', m).onclick = () => { m.remove(); done(null); };
+    $('[data-ok]', m).onclick = () => {
+      if (!P.value.trim().startsWith('/')) { toast('Адреса має починатись з /api/…', true); return; }
+      m.remove(); done('api:' + P.value.trim() + (F.value.trim() ? '#' + F.value.trim() : ''));
+    };
+  }
+  document.addEventListener('input', e => { if (e.target.tagName === 'SELECT' && e.target.value === '__api__') e.stopImmediatePropagation(); }, true);
+  document.addEventListener('focusin', e => { if (e.target.tagName === 'SELECT') e.target.dataset.prev = e.target.value; }, true);
+  document.addEventListener('change', e => {
+    const sel = e.target;
+    if (sel.tagName !== 'SELECT' || sel.value !== '__api__') return;
+    e.stopImmediatePropagation();
+    const prev = sel.dataset.prev && sel.dataset.prev !== '__api__' ? sel.dataset.prev : '';
+    apiCounterDialog(prev, key => {
+      if (!key) { sel.value = prev; return; }
+      let o = [...sel.options].find(x => x.value === key);
+      if (!o) { const a = RT.parseApiCounter(key); o = new Option('🔧 API: ' + a.path + (a.field ? ' → ' + a.field : ''), key); sel.add(o, sel.options[sel.options.length - 1]); }
+      sel.value = key; sel.dataset.prev = key;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }, true);
+
   function modal(html) {
     const m = document.createElement('div');
     m.className = 'uib-modal';

@@ -324,6 +324,7 @@
     { k: 'roles', label: 'Кому видно', type: 'roles' },
     { k: 'hideMobile', label: 'Ховати на телефоні', type: 'bool' },
     { k: 'card', label: 'Підкладка (картка)', type: 'bool' },
+    { k: 'uid', label: 'Свій ID блоку', type: 'text', hint: 'дай ID — і цей самий блок можна поставити на інші сторінки блоком «🔗 Блок за ID». Міняєш оригінал — міняється всюди' },
     { k: 'cls', label: 'CSS-клас', type: 'text', hint: 'для свого CSS у вкладці «Код»' },
     { k: 'style', label: 'Свій стиль блоку', type: 'code', hint: 'напр.: padding:24px; background:#222' },
   ];
@@ -507,35 +508,91 @@
   // RT.counters[id] = { label, app, get: async () => число }. Застосунки додають свої.
   RT.counters = RT.counters || {};
   Object.assign(RT.counters, {
-    chat: { label: 'Чат: непрочитані', app: 'chat', get: async () => ((await RT.api('/api/chat/unread-count')) || {}).count || 0 },
-    pending: { label: 'На перевірку: файли', app: 'duplicates', get: async () => ((await RT.api('/api/pending?limit=1')) || {}).total || 0 },
-    dups: { label: 'Дублікати в архіві', app: 'duplicates', get: async () => { const r = await RT.api('/api/duplicate-scan'); return (Array.isArray(r) ? r : (r.items || [])).length; } },
-    tagsugg: { label: 'Запропоновані теги', get: async () => ((await RT.api('/api/tag-suggestions')).items || []).length },
-    sources: { label: 'Джерела на підтвердження', app: 'sourcefind', get: async () => (await RT.api('/api/apps/sourcefind/review')).length },
-    reviewAll: { label: 'Усе «на перевірку» разом', get: async () => {
+    chat: { label: 'Чат: непрочитані', app: 'chat', src: 'GET /api/chat/unread-count → count', get: async () => ((await RT.api('/api/chat/unread-count')) || {}).count || 0 },
+    pending: { label: 'На перевірку: файли', app: 'duplicates', src: 'GET /api/pending?limit=1 → total', get: async () => ((await RT.api('/api/pending?limit=1')) || {}).total || 0 },
+    dups: { label: 'Дублікати в архіві', app: 'duplicates', src: 'GET /api/duplicate-scan → кількість у списку', get: async () => { const r = await RT.api('/api/duplicate-scan'); return (Array.isArray(r) ? r : (r.items || [])).length; } },
+    tagsugg: { label: 'Запропоновані теги', src: 'GET /api/tag-suggestions → items, кількість', get: async () => ((await RT.api('/api/tag-suggestions')).items || []).length },
+    sources: { label: 'Джерела на підтвердження', app: 'sourcefind', src: 'GET /api/apps/sourcefind/review → кількість у списку', get: async () => (await RT.api('/api/apps/sourcefind/review')).length },
+    reviewAll: { label: 'Усе «на перевірку» разом', src: 'сума pending + dups + tagsugg + sources', get: async () => {
       const ks = ['pending', 'dups', 'tagsugg', 'sources'].filter(k => !RT.counters[k].app || RT.hasApp(RT.counters[k].app));
       return (await Promise.all(ks.map(k => RT.counters[k].get().catch(() => 0)))).reduce((a, b) => a + b, 0);
     } },
-    jobs: { label: 'Фонові задачі, що йдуть', get: async () => (await RT.api('/api/jobs?limit=50')).filter(j => ['running', 'pending'].includes(j.status)).length },
-    pwreq: { label: 'Запити на скидання пароля', get: async () => (await RT.api('/api/password-requests')).length },
+    jobs: { label: 'Фонові задачі, що йдуть', src: 'GET /api/jobs?limit=50 → status = running або pending', get: async () => (await RT.api('/api/jobs?limit=50')).filter(j => ['running', 'pending'].includes(j.status)).length },
+    pwreq: { label: 'Запити на скидання пароля', src: 'GET /api/password-requests → кількість у списку', get: async () => (await RT.api('/api/password-requests')).length },
   });
-  RT.counterOptions = () => [['', '— без цифри —'], ...Object.entries(RT.counters).filter(([, c]) => !c.app || !RT.enabledApps.length || RT.hasApp(c.app)).map(([k, c]) => [k, c.label])];
+  // Свій лічильник: ключ «api:<адреса>#<що взяти>», напр. «api:/api/pending?limit=1#total».
+  //   порожньо   — саме число; список → його довжина; об'єкт → count / total / items
+  //   a.b.c      — поле за шляхом (якщо там список — його довжина)
+  //   поле=знач  — скільки записів у списку мають таке значення (кілька: a|b), напр. status=running|pending
+  //   шлях:поле=знач — те саме для списку всередині, напр. items:status=new
+  //   sum:поле   — сума поля по списку (sum:items.cnt — у списку items)
+  RT.parseApiCounter = key => {
+    const m = /^api:([^#]*)(?:#(.*))?$/.exec(key || '');
+    return m ? { path: m[1].trim(), field: (m[2] || '').trim() } : null;
+  };
+  const dig = (o, path) => path.split('.').filter(Boolean).reduce((a, k) => (a == null ? a : a[k]), o);
+  const toNum = v => {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (typeof v === 'string' && v.trim() !== '' && !isNaN(+v)) return +v;
+    if (Array.isArray(v)) return v.length;
+    if (v && typeof v === 'object') {
+      for (const k of ['count', 'total', 'unread', 'length']) if (typeof v[k] === 'number') return v[k];
+      if (Array.isArray(v.items)) return v.items.length;
+      return Object.keys(v).length;
+    }
+    return 0;
+  };
+  RT.apiCounterValue = (data, field) => {
+    field = field || '';
+    let m = /^sum:(.+)$/.exec(field);
+    if (m) {
+      const parts = m[1].split('.'), last = parts.pop();
+      const list = parts.length ? dig(data, parts.join('.')) : data;
+      return (Array.isArray(list) ? list : []).reduce((a, x) => a + (+dig(x, last) || 0), 0);
+    }
+    m = /^(?:([^:=]+):)?([^=]+)=(.*)$/.exec(field);
+    if (m) {
+      const list = m[1] ? dig(data, m[1].trim()) : (Array.isArray(data) ? data : (data && data.items));
+      const vals = m[3].split('|').map(x => x.trim());
+      return (Array.isArray(list) ? list : []).filter(x => vals.includes(String(dig(x, m[2].trim())))).length;
+    }
+    return toNum(field ? dig(data, field) : data);
+  };
+  RT.counterGet = async key => {
+    const a = RT.parseApiCounter(key);
+    if (a) { if (!a.path.startsWith('/')) return 0; return RT.apiCounterValue(await RT.api(a.path), a.field); }
+    const c = RT.counters[key];
+    if (!c || (c.app && !RT.hasApp(c.app))) return 0;
+    return c.get();
+  };
+  RT.counterOptions = (cur) => {
+    const o = [['', '— без цифри —'], ...Object.entries(RT.counters).filter(([, c]) => !c.app || !RT.enabledApps.length || RT.hasApp(c.app)).map(([k, c]) => [k, c.label])];
+    const a = RT.parseApiCounter(cur);
+    if (a) o.push([cur, '🔧 API: ' + a.path + (a.field ? ' → ' + a.field : '')]);
+    o.push(['__api__', '🔧 Свій запит до API…']);
+    return o;
+  };
   // значок з цифрою: <span data-badge="chat"></span> — заповнюється сам і оновлюється
   RT.badgeHtml = key => key ? `<span class="uirt-badge" data-badge="${esc(key)}"></span>` : '';
-  const _bVal = {};
+  const _bVal = {}, _bAsked = new Set();
   async function refreshBadges() {
     const keys = [...new Set([...document.querySelectorAll('[data-badge]')].map(e => e.dataset.badge))];
     await Promise.all(keys.map(async k => {
-      const c = RT.counters[k];
-      if (!c || (c.app && !RT.hasApp(c.app))) return;
-      try { _bVal[k] = await c.get(); } catch (e) { /* немає доступу — без цифри */ }
+      if (!RT.parseApiCounter(k)) { const c = RT.counters[k]; if (!c || (c.app && !RT.hasApp(c.app))) return; }
+      try { _bVal[k] = await RT.counterGet(k); } catch (e) { /* немає доступу — без цифри */ }
     }));
     paintBadges();
   }
   function paintBadges() {
     // лише якщо змінилось — інакше спостерігач нижче ганяв би сам себе по колу
     document.querySelectorAll('[data-badge]').forEach(e => {
-      const n = _bVal[e.dataset.badge];
+      const k = e.dataset.badge;
+      if (!(k in _bVal) && !_bAsked.has(k)) {   // нова цифра (щойно обрали) — дізнатись одразу, не чекаючи 20 с
+        _bAsked.add(k);
+        RT.counterGet(k).then(v => { _bVal[k] = v; paintBadges(); }).catch(() => { /* */ });
+      }
+      const n = _bVal[k];
       const t = n ? String(n > 999 ? '999+' : n) : '';
       if (e.textContent !== t) e.textContent = t;
       const d = n ? '' : 'none';
@@ -717,9 +774,38 @@
     },
   };
 
+  // ── один блок на кількох сторінках: блок зі «Своїм ID» ───────────────
+  RT.allUids = layout => {
+    const out = [];
+    const walk = (list, pg) => (list || []).forEach(b => { if (b.uid && b.type !== 'ref') out.push({ uid: b.uid, b, page: pg }); walk(b.children, pg); });
+    ((layout && layout.pages) || []).forEach(pg => walk(pg.blocks, pg));
+    return out;
+  };
+  RT.findUid = (layout, uid) => (RT.allUids(layout).find(x => x.uid === uid) || {}).b || null;
+  blocks.ref = {
+    label: 'Блок за ID', icon: '🔗', group: 'layout',
+    desc: 'Показує блок з іншої сторінки за його «Своїм ID» — той самий, змінюється разом з оригіналом',
+    props: [{ k: 'ref', label: 'Який блок (за «Своїм ID»)', type: 'uid', def: '' }],
+    render(el, p, ctx) {
+      const src = p.ref && RT.findUid(ctx.layout, p.ref);
+      if (!src || (ctx._refDepth || 0) > 3) {
+        if (ctx.editing) el.innerHTML = `<div class="uirt-muted" style="padding:14px;border:1px dashed var(--u-line,#333);border-radius:8px">🔗 ${p.ref ? `Блоку з ID «${esc(p.ref)}» немає` : 'Обери блок: спершу дай якомусь блоку «Свій ID» (поле внизу його налаштувань)'}</div>`;
+        return;
+      }
+      const ctx2 = Object.create(ctx);
+      ctx2._refDepth = (ctx._refDepth || 0) + 1;
+      ctx2.editChildren = null;
+      const inner = document.createElement('div');
+      el.appendChild(inner);
+      RT.renderBlock(inner, { ...src, cols: 12, place: '', maxw: 0, roles: [], hideMobile: false }, ctx2);
+      inner.style.gridColumn = '';
+      return () => { if (inner._cleanup) try { inner._cleanup(); } catch (e) { /* */ } };
+    },
+  };
+
   // Вкладки: кожна показує блоки іншої сторінки (сховай її з меню). Лічильник
   // біля назви — скільки чекає (як «Файли / Дублікати / Теги / Джерела»).
-  const TAB_COUNT = new Proxy({}, { get: (_, k) => RT.counters[k] && RT.counters[k].get });
+  const TAB_COUNT = new Proxy({}, { get: (_, k) => (RT.counters[k] || RT.parseApiCounter(k)) && (() => RT.counterGet(k)) });
   blocks.tabs = {
     label: 'Вкладки', icon: '🗂', group: 'layout',
     props: [
