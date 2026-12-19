@@ -989,6 +989,7 @@ trash, modlog, users, apps, settings, access-keys, connected-archives.
 duplicates — pending-files, dup-pairs; sourcefind — source-review, sourcefind-panel;
 chat — chat, chat-unread; online — online-search, online-credentials;
 e621 / inkbunny — e621-archiver / inkbunny-archiver; telegram — telegram-account.
+Конструктор (ui-builder) — ui-list («Мої інтерфейси»), дії builder.open / builder.editThis.
 Нові з ядра: buttons (кнопки / меню / випадний список), tags-manage, access-codes,
 password-requests, trash-orphans, version, mail-settings, access-rules; furry — pool-editor.
 
