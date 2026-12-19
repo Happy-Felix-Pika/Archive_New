@@ -62,7 +62,7 @@
         };
         nav.appendChild(it);
       }
-      it.innerHTML = `<span class="nav-icon">${esc(pg.icon || '▫')}</span> <span>${esc(pg.title)}</span>`;
+      it.innerHTML = `<span class="nav-icon">${esc(pg.icon || '▫')}</span> <span>${esc(pg.title)}</span>${W.UIRT && pg.badge ? W.UIRT.badgeHtml(pg.badge) : ''}`;
       ensurePage(pg);
     });
     nav.querySelectorAll('.nav-item[data-custom]').forEach(it => {
@@ -77,6 +77,12 @@
       if (c.icon && ic && ic.textContent !== c.icon) ic.textContent = c.icon;
       const lab = it.querySelector('[data-i18n]') || it.querySelectorAll('span')[1];
       if (c.label && lab) { lab.removeAttribute('data-i18n'); if (lab.textContent !== c.label) lab.textContent = c.label; }
+      // цифра біля пункту стандартного меню
+      if (!it.dataset.custom && W.UIRT) {
+        let bd = it.querySelector('.uirt-badge[data-std]');
+        if (c.badge && !bd) { it.insertAdjacentHTML('beforeend', W.UIRT.badgeHtml(c.badge).replace('<span ', '<span data-std="1" ')); }
+        else if (bd && bd.dataset.badge !== c.badge) { bd.remove(); if (c.badge) it.insertAdjacentHTML('beforeend', W.UIRT.badgeHtml(c.badge).replace('<span ', '<span data-std="1" ')); }
+      }
       const pg = it.dataset.custom && (L.pages || []).find(p => 'cp-' + p.id === it.dataset.page);
       const hideFor = c.hideFor || (pg && pg.roles && pg.roles.length ? ['user', 'moderator'].filter(r => !pg.roles.includes(r)) : []);
       const hidden = role !== 'admin' && hideFor.includes(role);
@@ -178,6 +184,7 @@
       W.showPage = wrapped;
     }
     applyAll();
+    if (W.UIRT) { W.UIRT.injectCss('uirt-badge-css', '.uirt-badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center}'); W.UIRT.loadAppBlocks().then(() => W.UIRT.startBadges()); }
     // стандартний інтерфейс домальовує меню (застосунки) і сторінки — підхоплюємо
     obs = new MutationObserver(() => { if (!applying) { clearTimeout(obs._t); obs._t = setTimeout(applyAll, 80); } });
     obs.observe(document.body, { childList: true, subtree: true });

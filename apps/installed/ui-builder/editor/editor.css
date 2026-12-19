@@ -85,3 +85,7 @@ textarea.code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-h
 .uib-toast.err{background:#c0392b}
 .uib-deny{max-width:460px;margin:15vh auto;text-align:center;line-height:1.6}
 @media (max-width:1100px){.uib-main{grid-template-columns:230px 1fr 260px}.uib-top .name{width:140px}}
+
+.uib-gbox{min-height:60px;border-radius:8px;outline:1px dashed #ffffff22;outline-offset:4px}
+.uib-gbox .uib-item .uib-tool{top:2px;right:2px}
+.uib-canvas:not(.interact) .uib-gbox{pointer-events:auto}
