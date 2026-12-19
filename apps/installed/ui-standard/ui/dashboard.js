@@ -32,11 +32,7 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-ph]').forEach(el => {
     el.placeholder = t(el.dataset.i18nPh);
   });
-  const ukBtn = document.getElementById('lang-uk'), enBtn = document.getElementById('lang-en');
-  if (ukBtn && enBtn) {
-    ukBtn.classList.toggle('btn-primary', _lang === 'uk');
-    enBtn.classList.toggle('btn-primary', _lang === 'en');
-  }
+  ['uk', 'en', 'ru'].forEach(l => { const b = document.getElementById('lang-' + l); if (b) b.classList.toggle('btn-primary', _lang === l); });
   const title = document.getElementById('topbar-title');
   if (title) title.textContent = t(`page.${currentPage}`) || currentPage;
   const viewBtn = document.getElementById('catalog-view-toggle');
@@ -3676,7 +3672,7 @@ function _verLabel(v) {
 function _verDate(iso) {
   if (!iso) return '';
   const d = new Date(iso);
-  return isNaN(d) ? '' : d.toLocaleString(_lang === 'en' ? 'en-GB' : 'uk-UA',
+  return isNaN(d) ? '' : d.toLocaleString(_lang === 'en' ? 'en-GB' : _lang === 'ru' ? 'ru-RU' : 'uk-UA',
     { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 async function loadVersionBadge() {

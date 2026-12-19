@@ -81,14 +81,30 @@ def api_ui_state():
 
 @bp.route("/api/ui/blocks")
 def api_ui_blocks():
-    """Блоки конструктора від увімкнених застосунків (manifest: "ui_blocks")."""
+    """Блоки конструктора від увімкнених застосунків.
+
+    Знаходяться самі: ui/blocks.js і всі *.js у теці ui/blocks/ застосунку.
+    Додатково (або в іншому місці) — список у manifest: "ui_blocks": ["шлях.js"].
+    """
     apps, scripts = [], []
     for aid in sorted(manager.apps):
         a = manager.apps[aid]
         if a["status"] != "enabled":
             continue
         apps.append(aid)
-        for rel in a["manifest"].get("ui_blocks") or []:
+        base = manager.app_dir(aid)
+        rels = list(a["manifest"].get("ui_blocks") or [])
+        if os.path.isfile(os.path.join(base, "ui", "blocks.js")):
+            rels.append("ui/blocks.js")
+        bdir = os.path.join(base, "ui", "blocks")
+        if os.path.isdir(bdir):
+            rels += [f"ui/blocks/{f}" for f in sorted(os.listdir(bdir)) if f.endswith(".js")]
+        seen = set()
+        for rel in rels:
+            rel = rel.replace("\\", "/").lstrip("/")
+            if rel in seen or ".." in rel.split("/"):
+                continue
+            seen.add(rel)
             path = os.path.join(manager.app_dir(aid), rel)
             try:
                 v = int(os.path.getmtime(path))

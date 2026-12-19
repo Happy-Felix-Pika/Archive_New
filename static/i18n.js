@@ -114,6 +114,26 @@ function _i18nCore(core) {
   return _i18nRuns(core);
 }
 
+// Додати свої переклади (напр. назви сторінок і кнопок зібраного інтерфейсу):
+//   i18nAdd({ en: {'Мої арти': 'My art'}, ru: {'Мої арти': 'Мои арты'} })
+// Свої мають перевагу над словником; сторінка перекладається ще раз.
+function i18nAdd(dicts) {
+  if (!dicts) return;
+  for (const [lang, d] of Object.entries(dicts)) {
+    if (!d || typeof d !== 'object') continue;
+    I18N[lang] = I18N[lang] || {};
+    for (const [k, v] of Object.entries(d)) {
+      if (!v || !String(v).trim()) continue;
+      // емодзі й розділові знаки по краях у ключ не входять (як і в словнику)
+      const [, core] = _i18nEdges(_i18nNorm(String(k)));
+      const [, vcore] = _i18nEdges(_i18nNorm(String(v)));
+      if (core) I18N[lang][core] = vcore || String(v);
+    }
+  }
+  _i18nExact = null; _i18nMemo.clear();
+  if (_lang !== 'uk' && document.body) i18nTranslateTree(document.body);
+}
+
 // Перекласти довільний текст на поточну мову (українська → як є).
 function tr(text, ...args) {
   let s = text == null ? '' : String(text);
