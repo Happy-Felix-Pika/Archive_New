@@ -111,6 +111,9 @@
 .uirt-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .uirt-chip{display:inline-flex;align-items:center;gap:6px;background:var(--u-border);border-radius:99px;padding:4px 11px;font-size:.88em;cursor:pointer;border:0;color:var(--u-text);font-family:inherit}
 .uirt-chip.on{background:var(--u-accent);color:#fff}
+.uirt-chip.t-inc{background:var(--u-accent)!important;color:#fff!important;border-color:var(--u-accent)!important}
+.uirt-chip.t-exc{background:#c0392b!important;color:#fff!important;border-color:#c0392b!important;text-decoration:line-through}
+.uirt-tagstrip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-4px 0 12px}
 .uirt-chip b{opacity:.6;font-weight:400}
 .uirt-list{display:flex;flex-direction:column;gap:2px;max-height:var(--h,none);overflow:auto}
 .uirt-list .row{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;cursor:pointer}
@@ -152,6 +155,7 @@
     catch (e) { return 'Archive'; }
   });
 
+  RT._tagNames = RT._tagNames || {};
   const AsyncFn = Object.getPrototypeOf(async function () { /* */ }).constructor;
   RT.canSee = (item, role) => !(item.roles && item.roles.length) || item.roles.includes(role);
 
@@ -265,7 +269,7 @@
             ${['character', 'species', 'general', 'other'].map(cat => {
               const xs = tags.filter(t => (TAG_CAT[t.category] ? t.category : 'other') === cat);
               return xs.length ? `<div style="text-align:center"><div style="font-size:.68em;letter-spacing:.08em;text-transform:uppercase;color:${TAG_CAT[cat][1]};margin-bottom:4px">${TAG_CAT[cat][0]}</div>
-                <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${xs.map(t => `<span class="uirt-chip" data-tag="${t.id}" data-tn="${esc(t.name)}" style="background:rgba(255,255,255,.1);color:#fff;font-size:.78em;border:1px solid ${TAG_CAT[cat][1]}55">${esc(t.name)}${local && mod ? ` <b data-rm="${t.id}" style="cursor:pointer;opacity:.7">×</b>` : ''}</span>`).join('')}</div></div>` : '';
+                <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${xs.map(t => `<span class="uirt-chip ${h.tagState ? ({ inc: 't-inc', exc: 't-exc' }[h.tagState(t.id)] || '') : ''}" data-tag="${t.id}" data-tn="${esc(t.name)}" title="${h.tagState ? 'Клік: шукати з тегом → без тегу → прибрати' : 'Показати з цим тегом'}" style="background:rgba(255,255,255,.1);color:#fff;font-size:.78em;border:1px solid ${TAG_CAT[cat][1]}55">${esc(t.name)}${local && mod ? ` <b data-rm="${t.id}" style="cursor:pointer;opacity:.7">×</b>` : ''}</span>`).join('')}</div></div>` : '';
             }).join('')}
             <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center">
             ${sugg.map(sg => `<span class="uirt-chip" style="background:#fff1;color:#fffa;font-size:.78em;border:1px dashed #fff5">${sg.action === 'remove' ? '−' : '+'} ${esc(sg.tag_name)} (чекає)</span>`).join('')}
@@ -281,6 +285,7 @@
         bar.querySelectorAll('[data-tag]').forEach(c => c.onclick = e => {
           if (e.target.dataset.rm) return;
           h.tag(+c.dataset.tag, c.dataset.tn);
+          if (h.tagState) { const st = h.tagState(+c.dataset.tag); c.classList.toggle('t-inc', st === 'inc'); c.classList.toggle('t-exc', st === 'exc'); }
         });
         bar.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => {
           try { await RT.api(`/api/download/${it.gallery}/tags/${x.dataset.rm}`, { method: 'DELETE' }); delete _cache.tags; refresh(); } catch (e) { RT.toast(e.message, true); }
@@ -992,7 +997,7 @@
     ],
     async render(el, p, ctx) {
       const hasBar = ['tbSource', 'tbKind', 'tbArtist', 'tbPool', 'tbTags', 'tbShuffle', 'tbFav', 'tbSize'].some(k => p[k]);
-      el.innerHTML = `${hasBar ? '<div class="uirt-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>' : ''}
+      el.innerHTML = `${hasBar ? '<div class="uirt-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div><div class="uirt-tagstrip" style="display:none"></div>' : ''}
         <div class="uirt-chips"></div><div class="uirt-single"></div><div class="uirt-grid"></div><div class="uirt-more"></div>`;
       const bar = el.querySelector('.uirt-bar'), grid = el.querySelector('.uirt-grid'), more = el.querySelector('.uirt-more'), chips = el.querySelector('.uirt-chips'), one = el.querySelector('.uirt-single');
       const SIZES = [0, 120, 180, 260];
@@ -1039,7 +1044,35 @@
         if (src) { src.value = S.source; src.onchange = () => { S.source = src.value; S.artist = null; S.pool = ''; drawBar(); load(); }; }
         bar.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.kind = b.dataset.kind; drawBar(); load(); });
         bar.querySelectorAll('[data-tb]').forEach(b => b.onclick = () => tb(b.dataset.tb, b));
+        drawStrip();
       };
+
+      // що вибрано / що заборонено — завжди видно під панеллю
+      const cycleTag = id => {
+        if (S.tags.includes(id)) { S.tags = S.tags.filter(x => x !== id); S.hide.push(id); }
+        else if (S.hide.includes(id)) S.hide = S.hide.filter(x => x !== id);
+        else S.tags.push(id);
+      };
+      const tagSig = () => JSON.stringify([S.tags, S.hide]);
+      let loadedSig = tagSig();
+      async function drawStrip() {
+        const st = el.querySelector('.uirt-tagstrip');
+        if (!st) return;
+        if (!S.tags.length && !S.hide.length) { st.style.display = 'none'; st.innerHTML = ''; return; }
+        const tags = await RT.tags().catch(() => []);
+        const name = id => (tags.find(t => t.id === id) || {}).name || RT._tagNames[id] || id;
+        const dirty = tagSig() !== loadedSig;
+        st.style.display = '';
+        st.innerHTML = `<span class="uirt-muted" style="font-size:.85em">Теги:</span>` +
+          S.tags.map(id => `<span class="uirt-chip t-inc" data-st="${id}" title="Є в пошуку — клік, щоб заборонити">+ ${esc(name(id))}</span>`).join('') +
+          S.hide.map(id => `<span class="uirt-chip t-exc" data-st="${id}" title="Заборонено — клік, щоб прибрати">− ${esc(name(id))}</span>`).join('') +
+          (dirty ? '<button class="uirt-btn" data-sa style="padding:4px 12px">▶ Застосувати</button>' : '') +
+          '<button class="uirt-btn ghost" data-sc style="padding:4px 10px" title="Прибрати всі теги">✕</button>';
+        st.querySelectorAll('[data-st]').forEach(c => c.onclick = () => { cycleTag(+c.dataset.st); drawBar(); });
+        const a = st.querySelector('[data-sa]');
+        if (a) a.onclick = () => load();
+        st.querySelector('[data-sc]').onclick = () => { S.tags = []; S.hide = []; drawBar(); load(); };
+      }
 
       const tb = async (k, b) => {
         const local = S.source === 'local';
@@ -1085,8 +1118,8 @@
           const name = id => (tags.find(t => t.id === id) || {}).name || id;
           const draw = (d, close) => {
             d.innerHTML = `<div class="uirt-muted" style="font-size:.82em;margin-bottom:6px">Клік — показати лише з тегом, ще клік — сховати з тегом, ще — прибрати</div>
-              <input class="uirt-input" placeholder="Тег…" style="margin-bottom:6px">
-              <div class="uirt-chips sel">${S.tags.map(id => `<span class="uirt-chip on" data-t="${id}">+ ${esc(name(id))}</span>`).join('')}${S.hide.map(id => `<span class="uirt-chip" data-t="${id}" style="background:#c0392b;color:#fff">− ${esc(name(id))}</span>`).join('')}</div>
+              <input class="uirt-input" placeholder="Тег…" style="margin-bottom:6px" value="${esc(d._q || '')}">
+              <div class="uirt-chips sel">${S.tags.map(id => `<span class="uirt-chip t-inc" data-t="${id}" title="Є в пошуку">+ ${esc(name(id))}</span>`).join('')}${S.hide.map(id => `<span class="uirt-chip t-exc" data-t="${id}" title="Заборонено">− ${esc(name(id))}</span>`).join('')}</div>
               <div class="uirt-chips all"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="uirt-btn" data-ok>Готово</button><button class="uirt-btn ghost" data-clr>Скинути</button></div>`;
             const inp = d.querySelector('input'), all = d.querySelector('.all');
             const fill = () => {
@@ -1096,11 +1129,11 @@
               bindT();
             };
             const bindT = () => d.querySelectorAll('[data-t]').forEach(c => c.onclick = () => {
-              const id = +c.dataset.t;
-              if (S.tags.includes(id)) { S.tags = S.tags.filter(x => x !== id); S.hide.push(id); }
-              else if (S.hide.includes(id)) S.hide = S.hide.filter(x => x !== id);
-              else S.tags.push(id);
+              cycleTag(+c.dataset.t);
+              d._q = inp.value;
               draw(d, close);
+              const i2 = d.querySelector('input'); i2.focus(); i2.setSelectionRange(i2.value.length, i2.value.length);
+              drawStrip();
             });
             inp.oninput = fill;
             fill();
@@ -1113,6 +1146,7 @@
 
       async function load() {
         const my = ++gen;
+        loadedSig = tagSig(); drawStrip();
         grid.innerHTML = ''; more.innerHTML = '<span class="uirt-muted">Завантаження…</span>'; shown = 0;
         const f = p.listen ? (RT.state.filter || {}) : {};
         try {
@@ -1227,7 +1261,14 @@
       const feedHooks = {
         artist: m2 => { hist.push(snapshot()); S.artist = { id: String(m2.artist_id), name: m2.artist }; S.pool = ''; drawBar(); load(); },
         pool: (name, m2) => enterPool(name, m2),
-        tag: (id) => { hist.push(snapshot()); S.tags = [id]; S.hide = []; S.pool = ''; drawBar(); load(); },
+        tag: (id, tn) => {
+          if (!bar) { hist.push(snapshot()); S.tags = [id]; S.hide = []; S.pool = ''; load(); return; }   // без панелі — як раніше: одразу шукати
+          if (tn) RT._tagNames[id] = tn;
+          cycleTag(id);
+          drawBar();
+          RT.toast(`${tn || id}: ${S.tags.includes(id) ? '+ у пошуку' : S.hide.includes(id) ? '− заборонено' : 'прибрано'} · «▶ Застосувати» під панеллю`);
+        },
+        tagState: bar ? (id => S.tags.includes(id) ? 'inc' : S.hide.includes(id) ? 'exc' : '') : null,
       };
       function render(startId) {
         grid.innerHTML = ''; more.innerHTML = ''; shown = 0;
