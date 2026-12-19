@@ -305,65 +305,38 @@
       "cls": "std-menu"
      },
      {
-      "id": "pd1",
-      "type": "heading",
+      "id": "pendtabs",
+      "type": "tabs",
       "cols": 10,
       "props": {
-       "text": "📄 Файли на перевірку",
-       "size": "3"
+       "look": "line",
+       "items": [
+        {
+         "label": "📄 Файли",
+         "page": "pend-files",
+         "count": "pending",
+         "roles": []
+        },
+        {
+         "label": "🔍 Дублікати",
+         "page": "pend-dups",
+         "count": "dups",
+         "roles": []
+        },
+        {
+         "label": "🏷 Теги",
+         "page": "pend-tags",
+         "count": "tagsugg",
+         "roles": []
+        },
+        {
+         "label": "🔎 Джерела",
+         "page": "pend-src",
+         "count": "sources",
+         "roles": []
+        }
+       ]
       }
-     },
-     {
-      "id": "pd2",
-      "type": "pending-files",
-      "cols": 10,
-      "props": {}
-     },
-     {
-      "id": "pd3",
-      "type": "heading",
-      "cols": 10,
-      "props": {
-       "text": "🔍 Дублікати в архіві",
-       "size": "3"
-      }
-     },
-     {
-      "id": "pd4",
-      "type": "dup-pairs",
-      "cols": 10,
-      "props": {}
-     },
-     {
-      "id": "pd5",
-      "type": "heading",
-      "cols": 10,
-      "props": {
-       "text": "🏷 Запропоновані теги",
-       "size": "3"
-      }
-     },
-     {
-      "id": "pd6",
-      "type": "tag-suggestions",
-      "cols": 10,
-      "props": {},
-      "card": true
-     },
-     {
-      "id": "pd7",
-      "type": "heading",
-      "cols": 10,
-      "props": {
-       "text": "🔎 Джерела на підтвердження",
-       "size": "3"
-      }
-     },
-     {
-      "id": "pd8",
-      "type": "source-review",
-      "cols": 10,
-      "props": {}
      }
     ]
    },
@@ -920,6 +893,78 @@
       "id": "gy6",
       "type": "trash-orphans",
       "cols": 10,
+      "props": {}
+     }
+    ]
+   },
+   {
+    "id": "pend-files",
+    "title": "Файли",
+    "icon": "",
+    "hidden": true,
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "pend-filesb",
+      "type": "pending-files",
+      "cols": 12,
+      "props": {}
+     }
+    ]
+   },
+   {
+    "id": "pend-dups",
+    "title": "Дублікати",
+    "icon": "",
+    "hidden": true,
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "pend-dupsb",
+      "type": "dup-pairs",
+      "cols": 12,
+      "props": {}
+     }
+    ]
+   },
+   {
+    "id": "pend-tags",
+    "title": "Теги",
+    "icon": "",
+    "hidden": true,
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "pend-tagsb",
+      "type": "tag-suggestions",
+      "cols": 12,
+      "props": {}
+     }
+    ]
+   },
+   {
+    "id": "pend-src",
+    "title": "Джерела",
+    "icon": "",
+    "hidden": true,
+    "roles": [
+     "moderator",
+     "admin"
+    ],
+    "blocks": [
+     {
+      "id": "pend-srcb",
+      "type": "source-review",
+      "cols": 12,
       "props": {}
      }
     ]
