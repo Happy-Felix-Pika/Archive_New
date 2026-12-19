@@ -161,7 +161,10 @@
        "pageSize": 60,
        "infinite": true,
        "listen": false,
-       "chips": true
+       "chips": true,
+       "view": "single",
+       "height": 70,
+       "order": "random"
       }
      }
     ]

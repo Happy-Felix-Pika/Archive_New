@@ -146,8 +146,9 @@
   // ── переглядач ─────────────────────────────────────────────────────
   // items: [{gallery:id}] або [{path:'rel/path'}]
   RT.viewer = {
-    open(items, idx = 0) {
+    open(items, idx = 0, hooks = null) {
       this.close();
+      this.hooks = hooks;
       const v = document.createElement('div');
       v.className = 'uirt-viewer';
       v.innerHTML = `<button class="x" title="Закрити">×</button><button class="nav prev">‹</button>
@@ -183,18 +184,55 @@
         const src = RT.galUrl(it, 'stream');
         stage.innerHTML = m.is_video ? `<video class="media" src="${src}" controls autoplay loop></video>`
           : `<img class="media" src="${src}" alt="">`;
+        const self = this, ctx0 = RT.ctx || {};
+        RT.galInfo(bar, it, m, src, {
+          counter: `${this.idx + 1} / ${this.items.length}`,
+          refresh: () => self.show(),
+          // блок, що відкрив переглядач, може сам вирішити, що робити (напр. стрічка — увійти в пул)
+          artist: m2 => { const k = self.hooks; self.close(); if (k && k.artist) k.artist(m2); else if (ctx0.setFilter) ctx0.setFilter({ artist_id: m2.artist_id, artist: m2.artist }); },
+          pool: (name, m2) => { const k = self.hooks; self.close(); if (k && k.pool) k.pool(name, { ...m2, id: it.gallery }); else if (ctx0.setFilter) ctx0.setFilter({ artist_id: m2.artist_id, artist: m2.artist, pool: name }); },
+          tag: (id, name) => { const k = self.hooks; self.close(); if (k && k.tag) k.tag(id, name); else if (ctx0.setFilter) ctx0.setFilter({ tag_id: id, tag: name }); },
+          deleted: () => {
+            self.items.splice(self.idx, 1);
+            if (ctx0.emit) ctx0.emit('filter', RT.state.filter || {});
+            if (!self.items.length) self.close(); else { self.idx = self.idx % self.items.length; self.show(); }
+          },
+        });
+      } else if (it.url) {
+        // адреса без розширення (напр. файл з черги) — пробуємо як картинку, не вийшло — як відео
+        stage.innerHTML = `<img class="media" src="${esc(it.url)}" alt="">`;
+        stage.querySelector('img').onerror = () => { stage.innerHTML = `<video class="media" src="${esc(it.url)}" controls autoplay loop></video>`; };
+        bar.innerHTML += (it.post ? ` <a href="${esc(it.post)}" target="_blank" rel="noopener">↗ пост</a>` : '') + ` <a href="${esc(it.url)}" download style="margin-left:auto">⬇ завантажити</a>`;
+      } else if (it.path) {
+        const src = '/api/catalog/file?path=' + encodeURIComponent(it.path);
+        stage.innerHTML = VIDEO.test(it.path) ? `<video class="media" src="${src}" controls autoplay loop></video>`
+          : `<img class="media" src="${src}" alt="">`;
+        bar.innerHTML += ` <span style="opacity:.8">${esc(it.path)}</span> <a href="${src}" download style="margin-left:auto">⬇ завантажити</a>`;
+      }
+    },
+    close() {
+      if (this.el) this.el.remove();
+      if (this._key) document.removeEventListener('keydown', this._key);
+      this.el = null; this.items = null;
+    },
+  };
+
+  // Інформація про роботу (переглядач і стрічка «по одній»): ★, автор, пули,
+  // теги, дії. h — що робити на кліки: {counter, refresh, artist, pool, tag, deleted}
+  RT.galInfo = function (bar, it, m, src, h) {
         const links = (m.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label || l.site)}</a>`);
         if (!links.length && m.post_url) links.push(`<a href="${esc(m.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>`);
         const local = !it.ext || it.ext === 'local';
         const ctx = RT.ctx || {}, role = ctx.role || 'user', mod = ['moderator', 'admin'].includes(role);
-        const tags = m.tags || [], pools = m.pools || [], sugg = m.tag_suggestions || [];
+        const tags = m.tags || [], sugg = m.tag_suggestions || [];
+        const pools = (m.pools || []).length ? m.pools : (m.subfolder ? [{ name: m.subfolder, order: m.pool_order, total: m.pool_total }] : []);
         bar.style.flexDirection = 'column'; bar.style.alignItems = 'stretch';
         bar.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <span>${this.idx + 1} / ${this.items.length}</span>
+            <span>${h.counter || ''}</span>
             ${local ? `<b data-v="fav" style="cursor:pointer;font-size:1.3em" title="Улюблене">${m.is_favorite ? '★' : '☆'}</b>` : ''}
             ${m.artist ? `<a data-v="artist" style="cursor:pointer;color:#fff;text-decoration:underline" title="Усі роботи автора">${esc(m.artist)}</a>` : ''}
             ${local && m.artist_id && RT.hasApp('furry') ? `<b data-v="afav" style="cursor:pointer" title="Улюблений автор">${m.artist_fav ? '💜' : '🤍'}</b>` : ''}
-            ${pools.map(pl => `<a data-pool="${esc(pl.name || pl)}" style="cursor:pointer;color:#fff">📖 ${esc(pl.name || pl)}${pl.page ? ' · ' + pl.page + (pl.total ? '/' + pl.total : '') : ''}</a>`).join(' ')}
+            ${pools.map(pl => `<a data-pool="${esc(pl.name || pl)}" style="cursor:pointer;color:#fff">📖 ${esc(pl.name || pl)}${(pl.order || pl.page) ? ' · стор. ' + (pl.order || pl.page) + (pl.total ? ' з ' + pl.total : '') : ''}</a>`).join(' ')}
             <span style="opacity:.6;font-size:.85em">${esc(m.filename || '')}${m.width ? ` · ${m.width}×${m.height}` : ''}</span>
             <span style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${links.join(' ')}
               ${local ? '<a data-v="share" style="cursor:pointer" title="Публічне посилання">🔗 поділитися</a>' : ''}
@@ -205,15 +243,14 @@
             ${sugg.map(sg => `<span class="uirt-chip" style="background:#fff1;color:#fffa;font-size:.78em;border:1px dashed #fff5">${sg.action === 'remove' ? '−' : '+'} ${esc(sg.tag_name)} (чекає)</span>`).join('')}
             ${local ? `<form data-v="addtag" style="display:inline-flex;gap:4px"><input class="uirt-input" placeholder="${mod ? '+ тег' : '+ запропонувати тег'}" style="width:150px;padding:3px 8px;font-size:.8em;background:#0006;color:#fff;border-color:#fff3"></form>` : ''}</div>` : ''}`;
         const on = (k, fn) => { const x = bar.querySelector(`[data-v="${k}"]`); if (x) x.onclick = fn; };
-        const refresh = () => this.show();
+        const refresh = h.refresh;
         on('fav', async () => { try { const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' }); bar.querySelector('[data-v="fav"]').textContent = r.is_favorite ? '★' : '☆'; } catch (e) { RT.toast(e.message, true); } });
         on('afav', async () => { try { const r = await RT.api(`/api/artists/${m.artist_id}/favorite`, { method: 'POST' }); bar.querySelector('[data-v="afav"]').textContent = (r.fav ?? !m.artist_fav) ? '💜' : '🤍'; m.artist_fav = r.fav; delete _cache.artists; } catch (e) { RT.toast(e.message, true); } });
-        on('artist', () => { if (!ctx.setFilter || !m.artist_id) return; this.close(); ctx.setFilter({ artist_id: m.artist_id, artist: m.artist }); });
-        bar.querySelectorAll('[data-pool]').forEach(a => a.onclick = () => { if (!ctx.setFilter) return; this.close(); ctx.setFilter({ artist_id: m.artist_id, artist: m.artist, pool: a.dataset.pool }); });
+        on('artist', () => { if (m.artist_id) h.artist(m); });
+        bar.querySelectorAll('[data-pool]').forEach(a => a.onclick = () => h.pool(a.dataset.pool, m));
         bar.querySelectorAll('[data-tag]').forEach(c => c.onclick = e => {
           if (e.target.dataset.rm) return;
-          if (!ctx.setFilter) return;
-          this.close(); ctx.setFilter({ tag_id: +c.dataset.tag, tag: c.dataset.tn });
+          h.tag(+c.dataset.tag, c.dataset.tn);
         });
         bar.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => {
           try { await RT.api(`/api/download/${it.gallery}/tags/${x.dataset.rm}`, { method: 'DELETE' }); delete _cache.tags; refresh(); } catch (e) { RT.toast(e.message, true); }
@@ -244,28 +281,9 @@
           try {
             await RT.api('/api/download/' + it.gallery, { method: 'DELETE' });
             RT.toast('🗑 У кошику');
-            this.items.splice(this.idx, 1);
-            if (ctx.emit) ctx.emit('filter', RT.state.filter || {});
-            if (!this.items.length) this.close(); else { this.idx = this.idx % this.items.length; this.show(); }
+            h.deleted();
           } catch (e) { RT.toast(e.message, true); }
         });
-      } else if (it.url) {
-        // адреса без розширення (напр. файл з черги) — пробуємо як картинку, не вийшло — як відео
-        stage.innerHTML = `<img class="media" src="${esc(it.url)}" alt="">`;
-        stage.querySelector('img').onerror = () => { stage.innerHTML = `<video class="media" src="${esc(it.url)}" controls autoplay loop></video>`; };
-        bar.innerHTML += (it.post ? ` <a href="${esc(it.post)}" target="_blank" rel="noopener">↗ пост</a>` : '') + ` <a href="${esc(it.url)}" download style="margin-left:auto">⬇ завантажити</a>`;
-      } else if (it.path) {
-        const src = '/api/catalog/file?path=' + encodeURIComponent(it.path);
-        stage.innerHTML = VIDEO.test(it.path) ? `<video class="media" src="${src}" controls autoplay loop></video>`
-          : `<img class="media" src="${src}" alt="">`;
-        bar.innerHTML += ` <span style="opacity:.8">${esc(it.path)}</span> <a href="${src}" download style="margin-left:auto">⬇ завантажити</a>`;
-      }
-    },
-    close() {
-      if (this.el) this.el.remove();
-      if (this._key) document.removeEventListener('keydown', this._key);
-      this.el = null; this.items = null;
-    },
   };
 
   // ── поля, спільні для всіх блоків (конструктор показує їх першими) ───
@@ -656,16 +674,20 @@
       { k: 'tbTags', label: 'Панель: теги (показати / сховати)', type: 'bool', def: false },
       { k: 'tbShuffle', label: 'Панель: «Перемішати»', type: 'bool', def: false },
       { k: 'tbFav', label: 'Панель: ★ лише улюблене', type: 'bool', def: false },
-      { k: 'tbSize', label: 'Панель: ▦ розмір плиток', type: 'bool', def: false },
+      { k: 'tbSize', label: 'Панель: ▦ перемкнути «по одній» / плитки', type: 'bool', def: false },
+      { k: 'view', label: 'Вигляд', type: 'select', options: [['grid', 'Плитки'], ['single', 'По одній роботі (як у стандартних «Артах»)']], def: 'grid' },
+      { k: 'height', label: '«По одній»: висота роботи, % висоти екрана', type: 'number', def: 70 },
     ],
     async render(el, p, ctx) {
       const hasBar = ['tbSource', 'tbKind', 'tbArtist', 'tbPool', 'tbTags', 'tbShuffle', 'tbFav', 'tbSize'].some(k => p[k]);
       el.innerHTML = `${hasBar ? '<div class="uirt-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"></div>' : ''}
-        <div class="uirt-chips"></div><div class="uirt-grid"></div><div class="uirt-more"></div>`;
-      const bar = el.querySelector('.uirt-bar'), grid = el.querySelector('.uirt-grid'), more = el.querySelector('.uirt-more'), chips = el.querySelector('.uirt-chips');
+        <div class="uirt-chips"></div><div class="uirt-single"></div><div class="uirt-grid"></div><div class="uirt-more"></div>`;
+      const bar = el.querySelector('.uirt-bar'), grid = el.querySelector('.uirt-grid'), more = el.querySelector('.uirt-more'), chips = el.querySelector('.uirt-chips'), one = el.querySelector('.uirt-single');
       const SIZES = [0, 120, 180, 260];
       // стан панелі (живе в блоці)
-      const S = { source: 'local', kind: p.kind || 'all', fav: !!p.favorites, artist: null, pool: '', tags: [], hide: [], shuffle: p.order === 'random', size: SIZES.indexOf(+p.tile) >= 0 ? SIZES.indexOf(+p.tile) : 0 };
+      const S = { source: 'local', kind: p.kind || 'all', fav: !!p.favorites, artist: null, pool: '', tags: [], hide: [], shuffle: p.order === 'random', size: SIZES.indexOf(+p.tile) >= 0 ? SIZES.indexOf(+p.tile) : 0, grid: p.view !== 'single' };
+      const hist = [];   // для «← Назад» (вийти з пулу тощо)
+      let oneIdx = 0, keyH = null;
       const applySize = () => { const t = SIZES[S.size] || +p.tile; if (t) grid.style.setProperty('--tile', t + 'px'); else grid.style.removeProperty('--tile'); };
       applySize();
       grid.style.setProperty('--fit', p.fit || 'cover');
@@ -699,7 +721,8 @@
           (p.tbTags ? `<span>${btn('tags', '🏷 Теги' + (S.tags.length + S.hide.length ? ` (${S.tags.length + S.hide.length})` : ''), S.tags.length + S.hide.length > 0)}</span>` : '') +
           (p.tbShuffle ? '<button class="uirt-btn" data-tb="shuffle">↺ Перемішати</button>' : '') +
           (p.tbFav && local ? btn('fav', S.fav ? '★' : '☆', S.fav) : '') +
-          (p.tbSize ? btn('size', '▦', S.size > 0) : '');
+          (p.tbSize ? btn('size', '▦', S.grid) : '') +
+          (hist.length ? '<button class="uirt-btn ghost" data-tb="back" title="Назад (Backspace)">← Назад</button>' : '');
         const src = bar.querySelector('[data-src]');
         if (src) { src.value = S.source; src.onchange = () => { S.source = src.value; S.artist = null; S.pool = ''; drawBar(); load(); }; }
         bar.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { S.kind = b.dataset.kind; drawBar(); load(); });
@@ -710,7 +733,8 @@
         const local = S.source === 'local';
         if (k === 'shuffle') { S.shuffle = true; load(); return; }
         if (k === 'fav') { S.fav = !S.fav; drawBar(); load(); return; }
-        if (k === 'size') { S.size = (S.size + 1) % SIZES.length; applySize(); drawBar(); return; }
+        if (k === 'size') { S.grid = !S.grid; drawBar(); render(); return; }
+        if (k === 'back') { goBack(); return; }
         if (k === 'artist') {
           let list = [];
           try { list = local ? await RT.artists() : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/artists`); } catch (e) { /* */ }
@@ -834,7 +858,7 @@
             items = items.map(id => ({ gallery: id }));
           }
           if (my !== gen) return;
-          if (S.shuffle) items = items.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+          if (S.shuffle && !S.pool) items = items.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
           else if (p.order === 'old') items = items.slice().reverse();
           if (+p.limit > 0) items = items.slice(0, +p.limit);
         } catch (e) {
@@ -842,8 +866,9 @@
           return;
         }
         drawChips(f);
-        if (!items.length) { more.innerHTML = '<span class="uirt-muted">Нічого не знайдено</span>'; return; }
-        showMore();
+        if (!items.length) { one.innerHTML = ''; more.innerHTML = '<span class="uirt-muted">Нічого не знайдено</span>'; return; }
+        render(S._startId);
+        S._startId = null;
       }
 
       function drawChips(f) {
@@ -868,7 +893,7 @@
           a.appendChild(img);
           RT.thumb(img, RT.galUrl(it, 'thumb'));
           const idx = shown + i;
-          if (p.click !== 'none') a.onclick = () => RT.viewer.open(items, idx);
+          if (p.click !== 'none') a.onclick = () => RT.viewer.open(items, idx, feedHooks);
           frag.appendChild(a);
         });
         grid.appendChild(frag);
@@ -885,10 +910,114 @@
         }
       }
 
+
+      // ── «по одній роботі», як у стандартних «Артах» ──
+      const feedHooks = {
+        artist: m2 => { hist.push(snapshot()); S.artist = { id: String(m2.artist_id), name: m2.artist }; S.pool = ''; drawBar(); load(); },
+        pool: (name, m2) => enterPool(name, m2),
+        tag: (id) => { hist.push(snapshot()); S.tags = [id]; S.hide = []; S.pool = ''; drawBar(); load(); },
+      };
+      function render(startId) {
+        grid.innerHTML = ''; more.innerHTML = ''; shown = 0;
+        if (S.grid) { one.innerHTML = ''; one.style.display = 'none'; grid.style.display = ''; showMore(); return; }
+        grid.style.display = 'none'; one.style.display = '';
+        const i = startId ? items.findIndex(x => String(x.gallery) === String(startId)) : 0;
+        showOne(i >= 0 ? i : 0);
+      }
+      function snapshot() { return { S: JSON.parse(JSON.stringify(S)), items: items.slice(), idx: oneIdx }; }
+      function goBack() {
+        const h = hist.pop();
+        if (!h) return;
+        Object.assign(S, h.S);
+        items = h.items;
+        drawBar();
+        if (S.grid) render(); else { grid.style.display = 'none'; one.style.display = ''; showOne(h.idx); }
+      }
+      function enterPool(name, m) {
+        hist.push(snapshot());
+        S.pool = name;
+        if (m && m.artist_id) S.artist = { id: String(m.artist_id), name: m.artist };
+        S.tags = []; S.hide = [];   // у пулі — усе, що в ньому є (як у стандартному)
+        S._startId = m ? m.id : null;
+        drawBar();
+        load();
+      }
+      async function showOne(i) {
+        if (!items.length) return;
+        oneIdx = ((i % items.length) + items.length) % items.length;
+        const it = items[oneIdx], H = Math.max(30, Math.min(95, +p.height || 70));
+        one.innerHTML = `<div style="position:relative;background:#000;border-radius:var(--u-radius);overflow:hidden;color:#fff">
+          <div class="st1" style="height:${H}vh;display:flex;align-items:center;justify-content:center;position:relative"><span class="uirt-muted">Завантаження…</span></div>
+          <button class="nav" data-d="-1" style="position:absolute;left:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">‹</button>
+          <button class="nav" data-d="1" style="position:absolute;right:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">›</button>
+          <div class="bar1" style="padding:10px 14px;display:flex;gap:6px"></div></div>`;
+        one.querySelectorAll('[data-d]').forEach(b => b.onclick = () => showOne(oneIdx + +b.dataset.d));
+        const stage = one.querySelector('.st1'), info = one.querySelector('.bar1');
+        let m = {};
+        try { m = await RT.api(RT.galUrl(it, 'meta')); } catch (e) {
+          items.splice(oneIdx, 1);          // недоступний файл — просто пропускаємо
+          if (items.length) showOne(oneIdx); else one.innerHTML = '<span class="uirt-muted">Нічого не знайдено</span>';
+          return;
+        }
+        if (items[oneIdx] !== it) return;
+        m.id = it.gallery;
+        const src = RT.galUrl(it, 'stream');
+        stage.innerHTML = m.is_video ? `<video src="${src}" controls autoplay loop style="max-width:100%;max-height:100%"></video>`
+          : m.file_ext === 'swf' ? `<div>🕹 Flash — <a href="${src}" download style="color:#fff">завантажити</a></div>`
+          : `<img src="${src}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in">`;
+        const img = stage.querySelector('img');
+        if (img) img.onclick = () => RT.viewer.open(items, oneIdx, feedHooks);
+        const vid = stage.querySelector('video');
+        if (vid) { try { vid.volume = +(localStorage.getItem('gal_vol') ?? 1); vid.muted = localStorage.getItem('gal_muted') === 'true'; } catch (e) { /* */ } vid.onvolumechange = () => { try { localStorage.setItem('gal_vol', vid.volume); localStorage.setItem('gal_muted', vid.muted); } catch (e) { /* */ } }; }
+        RT.galInfo(info, it, m, src, {
+          counter: `${oneIdx + 1} / ${items.length.toLocaleString('uk-UA')}${S.pool ? ' · 📖 ' + esc(S.pool) : ''}`,
+          refresh: () => showOne(oneIdx),
+          ...feedHooks,
+          deleted: () => { items.splice(oneIdx, 1); if (items.length) showOne(oneIdx); else one.innerHTML = ''; },
+        });
+        S._meta = m;
+        // наступна — наперед, щоб гортання було миттєвим
+        const nx = items[(oneIdx + 1) % items.length];
+        if (nx && nx !== it) { const pre = new Image(); pre.src = RT.galUrl(nx, 'thumb'); }
+      }
+      // клавіші як у стандартному: ← →, P — у пул (ще раз — наступний), Backspace — назад, відео: ↑↓ [ ] M пробіл
+      keyH = e => {
+        if (S.grid || ctx.editing || !one.isConnected || !one.offsetParent) return;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('.uirt-viewer')) return;
+        const vid = one.querySelector('video');
+        if (e.key === 'ArrowRight') { e.preventDefault(); showOne(oneIdx + 1); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); showOne(oneIdx - 1); }
+        else if (e.key === 'p' || e.key === 'P') {
+          e.preventDefault();
+          const m = S._meta || {};
+          const pools = (m.pools || []).length ? m.pools : (m.subfolder ? [{ name: m.subfolder }] : []);
+          if (!pools.length) { RT.toast(m.artist ? 'Ця робота не входить у жоден пул' : 'Цей файл не прив’язаний до автора — пулу немає', true); return; }
+          const i = pools.findIndex(x => x.name === S.pool);
+          enterPool(pools[(i + 1) % pools.length].name, m);
+        }
+        else if (e.key === 'Backspace' && hist.length) { e.preventDefault(); goBack(); }
+        else if (vid) {
+          if (e.key === 'ArrowUp') { e.preventDefault(); vid.volume = Math.min(1, vid.volume + .1); vid.muted = false; }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); vid.volume = Math.max(0, vid.volume - .1); }
+          else if (e.key === '[' || e.key === 'j') vid.currentTime = Math.max(0, vid.currentTime - 10);
+          else if (e.key === ']' || e.key === 'l') vid.currentTime = Math.min(vid.duration || 0, vid.currentTime + 10);
+          else if (e.key === 'm' || e.key === 'M') vid.muted = !vid.muted;
+          else if (e.key === ' ') { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); }
+        }
+      };
+      document.addEventListener('keydown', keyH);
+      // свайп на телефоні
+      let tx = 0, ty = 0;
+      one.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+      one.addEventListener('touchend', e => {
+        const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) showOne(oneIdx + (dx < 0 ? 1 : -1));
+      }, { passive: true });
+
       if (p.listen) ctx.on('filter', () => { S.artist = null; S.pool = ''; drawBar(); load(); });
       drawBar();
       load();
-      return () => io && io.disconnect();
+      return () => { if (io) io.disconnect(); document.removeEventListener('keydown', keyH); };
     },
   };
 
