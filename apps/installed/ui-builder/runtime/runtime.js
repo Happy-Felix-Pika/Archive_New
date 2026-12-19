@@ -2146,7 +2146,8 @@
     l = (l && typeof l === 'object') ? JSON.parse(JSON.stringify(l)) : {};
     l.theme = { ...RT.defaultTheme, ...(l.theme || {}) };
     l.css = l.css || ''; l.js = l.js || '';
-    if (!Array.isArray(l.pages) || !l.pages.length) l.pages = [{ id: 'home', title: 'Головна', blocks: [] }];
+    if (!Array.isArray(l.pages)) l.pages = [];
+    if (!l.pages.length && l.base !== 'standard') l.pages = [{ id: 'home', title: 'Головна', blocks: [] }];
     l.pages.forEach((pg, i) => {
       pg.id = pg.id || ('p' + i); pg.title = pg.title || pg.id;
       pg.blocks = (pg.blocks || []).filter(b => b && b.type);

@@ -80,7 +80,7 @@
     renderAll();
   }
 
-  const curPage = () => E.layout.pages[E.page];
+  const curPage = () => E.layout.pages[E.page] || { id: '', title: '', blocks: [] };
   const findBlock = id => curPage().blocks.find(b => b.id === id);
 
   function toast(msg, err) {
@@ -116,7 +116,7 @@
     <main class="uib-main">
       <aside class="uib-left">
         <div class="uib-tabs">
-          <button data-tab="blocks">Блоки</button><button data-tab="pages">Сторінки</button>
+          <button data-tab="std" style="display:none">🖥</button><button data-tab="blocks">Блоки</button><button data-tab="pages">Сторінки</button>
           <button data-tab="theme">Тема</button><button data-tab="code">Код</button>
         </div>
         <div class="uib-pane" id="uib-left"></div>
@@ -135,14 +135,40 @@
     $('#uib-redo').onclick = redo;
     $('#uib-new').onclick = () => {
       if (E.dirty && !confirm('Незбережені зміни пропадуть. Почати новий?')) return;
-      Object.assign(E, { id: null, name: 'Мій інтерфейс', description: '', layout: starter(), page: 0, sel: null, hist: [], fut: [], dirty: false });
-      history.replaceState(null, '', location.pathname);
-      $('#uib-name').value = E.name;
-      renderAll();
+      const m = modal(`<h3>З чого почати?</h3>
+        <div class="uib-list-item" style="cursor:pointer" data-b="std"><div style="flex:1"><b>🖥 Налаштувати стандартний</b> <span class="st" style="color:#3ccf8e">рекомендую</span>
+          <div class="d">Твій стандартний інтерфейс як є — той самий вигляд і всі кнопки. Міняєш меню, ховаєш чи перейменовуєш кнопки, кольори, додаєш свої сторінки з блоків.</div></div></div>
+        <div class="uib-list-item" style="cursor:pointer" data-b="blocks"><div style="flex:1"><b>🧱 З нуля, з блоків</b><div class="d">Порожній інтерфейс зі стартовими сторінками — усе збираєш сам.</div></div></div>
+        <div class="uib-row" style="justify-content:flex-end;margin-top:10px"><button class="uib-btn" data-x>Скасувати</button></div>`);
+      $('[data-x]', m).onclick = () => m.remove();
+      $$('[data-b]', m).forEach(b => b.onclick = () => {
+        m.remove();
+        const lay = b.dataset.b === 'std' ? RT.normalize({ base: 'standard', std: { menu: {}, rules: [], theme: {} }, pages: [] }) : starter();
+        Object.assign(E, { id: null, name: b.dataset.b === 'std' ? 'Мій стандартний' : 'Мій інтерфейс', description: '', layout: lay,
+          page: b.dataset.b === 'std' ? -1 : 0, tab: b.dataset.b === 'std' ? 'std' : 'blocks', sel: null, pick: null, hist: [], fut: [], dirty: true });
+        history.replaceState(null, '', location.pathname);
+        $('#uib-name').value = E.name;
+        stdFrame = null;
+        renderAll();
+      });
     };
     $('#uib-open').onclick = openDialog;
     $('#uib-save').onclick = saveDialog;
     $('#uib-preview').onclick = () => {
+      if (isStd()) {
+        const w = window.open('/apps/ui-standard/ui/index.html?preview=1', 'uib-preview');
+        const inject = () => {
+          try {
+            const d = w.document;
+            if (d.readyState !== 'complete' || !d.getElementById('sidebar')) { setTimeout(inject, 300); return; }
+            w.__STD_LAYOUT__ = clean(E.layout);
+            const add = src => new Promise(r => { const sc = d.createElement('script'); sc.src = src; sc.onload = sc.onerror = r; d.body.appendChild(sc); });
+            add('/apps/ui-builder/runtime/runtime.js?v=' + Date.now()).then(() => add('/apps/ui-builder/runtime/std-custom.js?v=' + Date.now()));
+          } catch (e) { setTimeout(inject, 300); }
+        };
+        setTimeout(inject, 500);
+        return;
+      }
       localStorage.setItem('uib-preview', JSON.stringify(clean(E.layout)));
       window.open('/apps/ui-builder/editor/preview.html', 'uib-preview');
     };
@@ -197,10 +223,191 @@
     renderLeft(); renderBar(); renderCanvas(); renderRight(); status();
   }
 
+  // ── основа «Стандартний» (налаштувати стандартний інтерфейс) ───────────
+  const isStd = () => E.layout && E.layout.base === 'standard';
+  const STD_THEME = [['bg', 'Фон'], ['surface', 'Панелі'], ['surface2', 'Панелі 2'], ['border', 'Рамки'], ['accent', 'Акцент'], ['accent2', 'Акцент 2'],
+    ['text', 'Текст'], ['muted', 'Приглушений'], ['green', 'Зелений'], ['red', 'Червоний'], ['yellow', 'Жовтий'], ['blue', 'Синій']];
+  const STD_DEF = { bg: '#0d0f14', surface: '#13161e', surface2: '#1a1e2a', border: '#252a38', accent: '#7c6af7', accent2: '#a78bfa',
+    text: '#e2e8f0', muted: '#64748b', green: '#34d399', red: '#f87171', yellow: '#fbbf24', blue: '#60a5fa' };
+  const HIDE_ROLES = [['user', 'користувачів'], ['moderator', 'модераторів']];
+  let stdFrame = null, picking = false;
+  const std = () => { const s = E.layout.std = E.layout.std || {}; s.menu = s.menu || {}; s.rules = s.rules || []; s.theme = s.theme || {}; return s; };
+  const stdDoc = () => stdFrame && stdFrame.contentDocument;
+  const stdApply = () => { try { stdFrame.contentWindow.STD_APPLY(clean(E.layout)); } catch (e) { /* ще вантажиться */ } };
+
+  function renderStdCanvas() {
+    const C = $('#uib-canvas');
+    C.className = 'uib-canvas' + (E.mobile ? ' mobile' : '');
+    if (stdFrame && C.contains(stdFrame)) { stdApply(); return; }
+    C.innerHTML = '<iframe id="uib-std" src="/apps/ui-standard/ui/index.html?builder=1" style="width:100%;height:calc(100vh - 150px);border:0;display:block;background:#0d0f14"></iframe>';
+    stdFrame = $('#uib-std');
+    stdFrame.onload = () => {
+      const d = stdDoc(), w = stdFrame.contentWindow;
+      w.__STD_LAYOUT__ = clean(E.layout);
+      const add = src => new Promise(r => { const s = d.createElement('script'); s.src = src; s.onload = s.onerror = r; d.body.appendChild(s); });
+      add('/apps/ui-builder/runtime/runtime.js?v=' + Date.now()).then(() => add('/apps/ui-builder/runtime/std-custom.js?v=' + Date.now()))
+        .then(() => setTimeout(() => { stdApply(); if (E.tab === 'std') renderLeft(); }, 900));
+      bindPick();
+    };
+  }
+
+  // 🎯 вибрати кнопку / елемент на сторінці стандартного
+  function selOf(el) {
+    const d = el.ownerDocument, parts = [];
+    while (el && el.nodeType === 1 && el.tagName !== 'BODY' && el.tagName !== 'HTML') {
+      if (el.id && !/^\d/.test(el.id)) { parts.unshift('#' + CSS.escape(el.id)); break; }
+      let s = el.tagName.toLowerCase();
+      for (const a of ['data-page', 'data-ptab', 'data-tab', 'data-cftab', 'onclick', 'data-i18n']) {
+        const v = el.getAttribute(a);
+        if (v && v.length < 140) { s += `[${a}="${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`; break; }
+      }
+      if (!s.includes('[') && el.parentElement) {
+        const sib = [...el.parentElement.children].filter(x => x.tagName === el.tagName);
+        if (sib.length > 1) s += `:nth-of-type(${sib.indexOf(el) + 1})`;
+      }
+      parts.unshift(s);
+      try { if (d.querySelectorAll(parts.join(' > ')).length === 1 && s.includes('[')) break; } catch (e) { /* */ }
+      el = el.parentElement;
+    }
+    return parts.join(' > ');
+  }
+  function bindPick() {
+    const d = stdDoc();
+    if (!d) return;
+    let hl = null;
+    const mark = e => {
+      if (!picking) return;
+      if (hl) hl.style.outline = hl._o || '';
+      hl = e.target; hl._o = hl.style.outline; hl.style.outline = '2px solid #7c5cff';
+    };
+    d.addEventListener('mouseover', mark, true);
+    d.addEventListener('click', e => {
+      if (!picking) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      if (hl) hl.style.outline = hl._o || '';
+      let el = e.target;
+      // клік по значку чи тексту всередині кнопки — беремо саму кнопку
+      const up = el.closest('button, a, .nav-item, .btn, [onclick], select, input, label, .tag-chip, .card');
+      if (up) el = up;
+      picking = false;
+      $('#uib-pick') && $('#uib-pick').classList.remove('pri');
+      const text = (el.textContent || el.title || el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      E.pick = { sel: selOf(el), name: text || el.tagName.toLowerCase(), hideFor: [], text: '', style: '' };
+      renderRight();
+    }, true);
+    d.addEventListener('keydown', e => { if (e.key === 'Escape' && picking) { picking = false; if (hl) hl.style.outline = hl._o || ''; renderLeft(); } }, true);
+  }
+
+  function renderStdLeft(L) {
+    const S = std(), d = stdDoc();
+    const nav = d ? [...d.querySelectorAll('#sidebar nav .nav-item')] : [];
+    const pagesOpt = nav.map(n => [n.dataset.page, (n.textContent || '').trim()]);
+    L.innerHTML = `<div class="uib-grp">Загальне</div>
+      <div class="uib-f"><label>Назва архіву (угорі зліва)</label><input class="uib-in" data-brand value="${esc(S.brand || '')}" placeholder="ARCHIVE"></div>
+      <div class="uib-f"><label>Відкривати першою</label><select class="uib-in" data-start><option value="">— як у стандартному —</option>${pagesOpt.map(([v, l]) => `<option value="${esc(v)}" ${S.startPage === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="uib-grp">Кнопки й елементи</div>
+      <button class="uib-btn ${picking ? 'pri' : ''}" id="uib-pick" style="width:100%">🎯 Вибрати на сторінці…</button>
+      <div class="uib-hint">Натисни, потім клікни будь-яку кнопку, вкладку чи блок у стандартному інтерфейсі праворуч — і обери: сховати від когось, перейменувати, свій стиль. Адмін завжди бачить усе (сховане — напівпрозоре).</div>
+      ${S.rules.map((r, i) => `<div class="uib-page" data-r="${i}" style="cursor:pointer"><div class="uib-row"><span style="flex:1"><b>${esc(r.name || r.sel)}</b>
+        <div class="h">${[r.hideFor && r.hideFor.length ? 'сховано від ' + r.hideFor.map(x => ({ user: 'користувачів', moderator: 'модераторів' }[x])).join(', ') : '', r.text ? '«' + esc(r.text) + '»' : '', r.style ? 'свій стиль' : ''].filter(Boolean).join(' · ')}</div></span>
+        <button class="uib-btn danger" data-x="${i}">✕</button></div></div>`).join('')}
+      <div class="uib-grp">Меню</div>
+      <div class="uib-hint" style="margin-top:0">Порядок, назва, значок і кому сховати. Свої сторінки з блоків — вкладка «Сторінки».</div>
+      ${!nav.length ? '<div class="uib-hint">Стандартний ще вантажиться…</div>' : ''}
+      ${nav.map((n, i) => {
+        const p = n.dataset.page, c = S.menu[p] || {};
+        const ic = (n.querySelector('.nav-icon') || {}).textContent || '';
+        const lab = ((n.querySelectorAll('span')[1] || n).textContent || '').trim();
+        return `<div class="uib-page" data-m="${esc(p)}"><div class="uib-row" style="margin-bottom:6px">
+          <input class="uib-in" data-k="icon" value="${esc(c.icon || ic)}" style="width:44px">
+          <input class="uib-in" data-k="label" value="${esc(c.label || lab)}">
+          <button class="uib-btn" data-u ${i ? '' : 'disabled'}>↑</button><button class="uib-btn" data-d ${i < nav.length - 1 ? '' : 'disabled'}>↓</button></div>
+          <div class="uib-roles"><span class="h">Сховати від:</span>${HIDE_ROLES.map(([r, l]) => `<label><input type="checkbox" data-h="${r}" ${(c.hideFor || []).includes(r) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>`;
+      }).join('')}
+      <button class="uib-btn" id="uib-std-reset" style="width:100%;margin-top:8px">↺ Скинути меню як у стандартному</button>`;
+    $('[data-brand]', L).oninput = e => { push(); S.brand = e.target.value; stdApply(); };
+    $('[data-start]', L).onchange = e => { push(true); S.startPage = e.target.value; };
+    $('#uib-pick').onclick = () => { picking = !picking; renderLeft(); if (picking) RT.toast && toast('Клікни елемент у стандартному інтерфейсі праворуч (Esc — скасувати)'); };
+    $$('[data-r]', L).forEach(c => c.onclick = e => {
+      if (e.target.dataset.x) { push(true); S.rules.splice(+e.target.dataset.x, 1); E.pick = null; stdApply(); renderLeft(); renderRight(); return; }
+      E.pick = { ...S.rules[+c.dataset.r], _i: +c.dataset.r }; renderRight();
+    });
+    const order = () => nav.map(n => n.dataset.page);
+    $$('[data-m]', L).forEach(c => {
+      const p = c.dataset.m, m = () => (S.menu[p] = S.menu[p] || {});
+      $$('[data-k]', c).forEach(i => i.oninput = () => { push(); m()[i.dataset.k] = i.value; stdApply(); });
+      $$('[data-h]', c).forEach(cb => cb.onchange = () => { push(true); m().hideFor = $$('[data-h]', c).filter(x => x.checked).map(x => x.dataset.h); stdApply(); });
+      const move = dlt => {
+        push(true);
+        const o = order(), i = o.indexOf(p), j = i + dlt;
+        if (j < 0 || j >= o.length) return;
+        [o[i], o[j]] = [o[j], o[i]];
+        o.forEach((pg, k) => { (S.menu[pg] = S.menu[pg] || {}).order = k; });
+        stdApply(); setTimeout(renderLeft, 150);
+      };
+      $('[data-u]', c).onclick = () => move(-1);
+      $('[data-d]', c).onclick = () => move(1);
+    });
+    $('#uib-std-reset').onclick = () => { if (confirm('Скинути назви, значки, порядок і сховане в меню?')) { push(true); S.menu = {}; stdFrame = null; renderCanvas(); } };
+  }
+
+  function renderStdTheme(L) {
+    const t = std().theme;
+    L.innerHTML = `<div class="uib-grp">Кольори стандартного інтерфейсу</div><div class="uib-colors">` +
+      STD_THEME.map(([k, l]) => `<label><input type="color" data-t="${k}" value="${esc(t[k] || STD_DEF[k])}">${l}</label>`).join('') + `</div>
+      <div class="uib-grp">Форма й шрифт</div>
+      <div class="uib-f"><label>Заокруглення, px (порожньо — як є)</label><input class="uib-in" type="number" data-t="radius" value="${esc(t.radius ?? '')}"></div>
+      <div class="uib-f"><label>Розмір тексту, px (порожньо — як є)</label><input class="uib-in" type="number" data-t="fontSize" value="${esc(t.fontSize ?? '')}"></div>
+      <div class="uib-f"><label>Шрифт</label><select class="uib-in" data-t="sans"><option value="">Inter (як є)</option>${FONTS.map(([v, l]) => `<option value='${esc(v)}' ${t.sans === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <button class="uib-btn" id="uib-std-tr" style="width:100%">↺ Кольори як у стандартному</button>`;
+    $$('[data-t]', L).forEach(i => i.oninput = i.onchange = () => { push(); t[i.dataset.t] = i.value; stdApply(); });
+    $('#uib-std-tr').onclick = () => { push(true); E.layout.std.theme = {}; stdApply(); renderLeft(); };
+  }
+
+  function renderStdRight(R) {
+    const P = E.pick;
+    if (!P) {
+      R.innerHTML = `<div class="uib-rt">🖥 Стандартний інтерфейс</div><div class="uib-hint" style="margin-top:0">
+        Це твій стандартний інтерфейс як він є — з усіма кнопками, вкладками й переходами. Його можна налаштувати:<br><br>
+        • <b>🎯 Вибрати на сторінці</b> (ліворуч) — клікни будь-яку кнопку чи блок і сховай від когось / перейменуй / зміни стиль.<br>
+        • <b>Меню</b> — порядок, назви, значки, кому сховати.<br>
+        • <b>Тема</b> — кольори, шрифт, заокруглення.<br>
+        • <b>Сторінки</b> — свої сторінки з блоків, вони з’являться в цьому ж меню.<br>
+        • <b>Код</b> — свій CSS і JS поверх усього.<br><br>
+        По сторінках стандартного переходь прямо тут, у меню праворуч.</div>`;
+      return;
+    }
+    R.innerHTML = `<div class="uib-rt">🎯 ${esc(P.name || 'Елемент')}</div>
+      <div class="uib-f"><label>Назва правила (для себе)</label><input class="uib-in" data-p="name" value="${esc(P.name || '')}"></div>
+      <div class="uib-f"><label>Сховати від</label><div class="uib-roles">${HIDE_ROLES.map(([r, l]) => `<label><input type="checkbox" data-h="${r}" ${(P.hideFor || []).includes(r) ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+        <div class="h">Адмін бачить завжди. Сховати від усіх — постав обидві.</div></div>
+      <div class="uib-f"><label>Перейменувати на (порожньо — як є)</label><input class="uib-in" data-p="text" value="${esc(P.text || '')}"></div>
+      <div class="uib-f"><label>Свій стиль (CSS)</label><textarea class="uib-in code" data-p="style" placeholder="напр.: background:#2e9e6a; font-size:18px">${esc(P.style || '')}</textarea></div>
+      <div class="uib-f"><label>Селектор (що саме)</label><textarea class="uib-in code" data-p="sel" style="min-height:60px">${esc(P.sel)}</textarea>
+        <div class="h">Знайдено на сторінці: <b class="cnt">…</b></div></div>
+      <div class="uib-row"><button class="uib-btn pri" data-save>💾 ${P._i != null ? 'Зберегти' : 'Додати правило'}</button><button class="uib-btn" data-cancel>Скасувати</button></div>`;
+    const cnt = () => { try { $('.cnt', R).textContent = stdDoc().querySelectorAll(P.sel).length; } catch (e) { $('.cnt', R).textContent = 'помилка в селекторі'; } };
+    cnt();
+    $$('[data-p]', R).forEach(i => i.oninput = () => { P[i.dataset.p] = i.value; if (i.dataset.p === 'sel') cnt(); });
+    $$('[data-h]', R).forEach(cb => cb.onchange = () => { P.hideFor = $$('[data-h]', R).filter(x => x.checked).map(x => x.dataset.h); });
+    $('[data-cancel]', R).onclick = () => { E.pick = null; renderRight(); };
+    $('[data-save]', R).onclick = () => {
+      push(true);
+      const r = { sel: P.sel, name: P.name, hideFor: P.hideFor || [], text: P.text || '', style: P.style || '' };
+      if (P._i != null) std().rules[P._i] = r; else std().rules.push(r);
+      E.pick = null; stdApply(); renderLeft(); renderRight();
+    };
+  }
+
   // ── ліва панель ────────────────────────────────────────────────────
   function renderLeft() {
     $$('.uib-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === E.tab));
+    const stab = $('.uib-tabs [data-tab=std]');
+    if (stab) stab.style.display = isStd() ? '' : 'none';
+    if (!isStd() && E.tab === 'std') E.tab = 'blocks';
     const L = $('#uib-left');
+    if (E.tab === 'std') { renderStdLeft(L); return; }
+    if (E.tab === 'theme' && isStd()) { renderStdTheme(L); return; }
     if (E.tab === 'blocks') {
       const item = ([k, d]) => `<div draggable="true" data-new="${esc(k)}" title="${d.appName ? 'Від застосунку «' + esc(d.appName) + '». ' : ''}Перетягни на полотно або клікни"><i>${esc(d.icon || '▫')}</i>${esc(d.label || k)}</div>`;
       const all = Object.entries(RT.blocks).filter(([, d]) => !d.hidden);
@@ -255,9 +462,9 @@
             c.blocks.forEach(x => x.id = RT.uid());
             P.splice(i + 1, 0, c); E.page = i + 1;
           } else if (a === 'del') {
-            if (P.length === 1) { toast('Хоча б одна сторінка має лишитись', true); E.hist.pop(); return; }
+            if (P.length === 1 && !isStd()) { toast('Хоча б одна сторінка має лишитись', true); E.hist.pop(); return; }
             if (!confirm(`Видалити сторінку «${pg.title}» з усіма блоками?`)) { E.hist.pop(); return; }
-            P.splice(i, 1); E.page = Math.min(E.page, P.length - 1);
+            P.splice(i, 1); E.page = P.length ? Math.min(E.page, P.length - 1) : -1;
           }
           E.sel = null;
           renderAll();
@@ -266,7 +473,8 @@
       $('#uib-addpage').onclick = () => {
         push(true);
         const n = E.layout.pages.length + 1;
-        E.layout.pages.push({ id: 'page' + n, title: 'Сторінка ' + n, icon: '', blocks: [
+        // у налаштованому стандартному шапка й меню вже є — сторінка порожня
+        E.layout.pages.push({ id: 'page' + n, title: 'Сторінка ' + n, icon: '▫', blocks: isStd() ? [] : [
           { id: RT.uid(), type: 'header', cols: 12, card: true, props: RT.defaults('header') }] });
         E.page = E.layout.pages.length - 1; E.sel = null;
         renderAll();
@@ -342,13 +550,17 @@
   // ── смуга над полотном ─────────────────────────────────────────────
   function renderBar() {
     const B = $('#uib-bar');
-    B.innerHTML = E.layout.pages.map((pg, i) => `<button class="uib-ptab ${i === E.page ? 'on' : ''}" data-i="${i}">${esc(pg.icon || '')} ${esc(pg.title)}</button>`).join('') +
+    B.innerHTML = (isStd() ? `<button class="uib-ptab ${E.page === -1 ? 'on' : ''}" data-i="-1" title="Стандартний інтерфейс — налаштувати">🖥 Стандартний</button>` : '') + E.layout.pages.map((pg, i) => `<button class="uib-ptab ${i === E.page ? 'on' : ''}" data-i="${i}">${esc(pg.icon || '')} ${esc(pg.title)}</button>`).join('') +
       `<button class="uib-ptab" id="uib-bar-add" title="Нова сторінка">＋</button><span style="flex:1"></span>
       <label class="st" style="display:flex;gap:6px;align-items:center;color:var(--e-muted)">Дивитись як
         <select class="uib-in" id="uib-role" style="width:auto;padding:3px 6px">${[['admin', 'адмін'], ['moderator', 'модератор'], ['user', 'користувач']].map(([v, l]) => `<option value="${v}" ${E.viewRole === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <button class="uib-btn ${E.mobile ? 'pri' : ''}" id="uib-mob" title="Як на телефоні">📱</button>
       <button class="uib-btn ${E.interact ? 'pri' : ''}" id="uib-int" title="Увімкни, щоб клікати всередині блоків (гортати каталог, відкривати арти)">🖱 ${E.interact ? 'Взаємодія' : 'Редагування'}</button>`;
-    $$('[data-i]', B).forEach(b => b.onclick = () => { E.page = +b.dataset.i; E.sel = null; renderAll(); });
+    $$('[data-i]', B).forEach(b => b.onclick = () => {
+      E.page = +b.dataset.i; E.sel = null; E.pick = null;
+      if (E.page === -1) E.tab = 'std'; else if (E.tab === 'std') E.tab = 'blocks';
+      renderAll();
+    });
     $('#uib-bar-add').onclick = () => { E.tab = 'pages'; renderLeft(); $('#uib-addpage').click(); };
     $('#uib-role').onchange = e => { E.viewRole = e.target.value; renderCanvas(); };
     $('#uib-mob').onclick = () => { E.mobile = !E.mobile; renderBar(); renderCanvas(); };
@@ -363,6 +575,8 @@
   }
 
   function renderCanvas() {
+    if (isStd() && E.page === -1) { renderStdCanvas(); return; }
+    stdFrame = null;
     const C = $('#uib-canvas');
     C.className = 'uib-canvas' + (E.mobile ? ' mobile' : '') + (E.interact ? ' interact' : '');
     if (ctx) ctx._off();
@@ -457,6 +671,7 @@
   }
 
   function addBlock(type, idx) {
+    if (E.page === -1 || !E.layout.pages[E.page]) { toast('Блоки ставляться на свої сторінки — відкрий або створи сторінку (вкладка «Сторінки»)', true); return; }
     const blocks = curPage().blocks;
     if (idx === undefined) {
       const s = blocks.findIndex(x => x.id === E.sel);
@@ -617,6 +832,7 @@
 
   function renderRight() {
     const R = $('#uib-right');
+    if (isStd() && E.page === -1) { renderStdRight(R); return; }
     const b = E.sel && findBlock(E.sel);
     if (!b) {
       const pg = curPage();
@@ -735,7 +951,8 @@
     try {
       const r = await api('/load/' + encodeURIComponent(id));
       Object.assign(E, { id, name: r.manifest.name, description: r.manifest.description || '', layout: RT.normalize(r.layout),
-        page: 0, sel: null, hist: [], fut: [], dirty: false });
+        page: 0, sel: null, pick: null, hist: [], fut: [], dirty: false });
+      if (isStd()) { E.page = -1; E.tab = 'std'; stdFrame = null; }
       $('#uib-name').value = E.name;
       history.replaceState(null, '', '?id=' + encodeURIComponent(id));
       runUserJs(false);
