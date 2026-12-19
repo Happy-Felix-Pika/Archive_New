@@ -211,18 +211,40 @@ def build_custom_class(Base, row):
                              headers={"User-Agent": USER_AGENT}, auth=auth, timeout=TIMEOUT)
             r.raise_for_status()
             data = r.json()
+            # Помилку движок e621 віддає як {"success": false, "message": ...}
+            if isinstance(data, dict) and data.get("success") is False:
+                raise RuntimeError(f"сайт відмовив: {data.get('message') or 'без пояснення'}")
+            # e621: {"posts": [...]}; danbooru і форки e621 (whyvern.art тощо): просто [...]
             posts = data.get("posts", data) if isinstance(data, dict) else data
+
+            def absolute(u):
+                # деякі форки віддають відносні посилання: /data/ab/cd/....png
+                if isinstance(u, str) and u.startswith("//"):
+                    return "https:" + u
+                if isinstance(u, str) and u.startswith("/"):
+                    return base + u
+                return u
+
             out = []
             for p in posts or []:
-                # e621-подібний вигляд і danbooru-подібний — обидва
-                file_url = _dig(p, "file.url") or p.get("file_url") or p.get("large_file_url")
-                thumb    = _dig(p, "preview.url") or p.get("preview_file_url") or file_url
+                if not isinstance(p, dict):
+                    continue
+                # e621: file.url / preview.url; форк e621: files.original.url /
+                # files.preview.jpg; danbooru: file_url / preview_file_url
+                file_url = (_dig(p, "file.url") or _dig(p, "files.original.url")
+                            or p.get("file_url") or p.get("large_file_url"))
+                thumb    = (_dig(p, "preview.url") or _dig(p, "files.preview.jpg")
+                            or _dig(p, "files.preview.webp") or _dig(p, "files.sample.jpg")
+                            or p.get("preview_file_url") or file_url)
+                file_url, thumb = absolute(file_url), absolute(thumb)
                 if not file_url:
                     continue
                 tags_obj = p.get("tags")
-                if isinstance(tags_obj, dict):
+                if isinstance(tags_obj, dict):            # e621: теги по категоріях
                     tag_list = [x for v in tags_obj.values() if isinstance(v, list) for x in v]
-                else:
+                elif isinstance(tags_obj, list):          # форк e621: плоский список
+                    tag_list = [x for x in tags_obj if isinstance(x, str)]
+                else:                                     # danbooru: рядок через пробіл
                     tag_list = (p.get("tag_string") or "").split()
                 out.append(self._result(p.get("id"), file_url, thumb, tag_list,
                                         f"{base}/posts/{p.get('id')}"))
