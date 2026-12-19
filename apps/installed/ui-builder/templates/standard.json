@@ -290,13 +290,65 @@
       "cls": "std-menu"
      },
      {
-      "id": "s21",
-      "type": "standard",
+      "id": "pd1",
+      "type": "heading",
       "cols": 10,
       "props": {
-       "page": "pending",
-       "height": 0
+       "text": "📄 Файли на перевірку",
+       "size": "3"
       }
+     },
+     {
+      "id": "pd2",
+      "type": "pending-files",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "pd3",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🔍 Дублікати в архіві",
+       "size": "3"
+      }
+     },
+     {
+      "id": "pd4",
+      "type": "dup-pairs",
+      "cols": 10,
+      "props": {}
+     },
+     {
+      "id": "pd5",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🏷 Запропоновані теги",
+       "size": "3"
+      }
+     },
+     {
+      "id": "pd6",
+      "type": "tag-suggestions",
+      "cols": 10,
+      "props": {},
+      "card": true
+     },
+     {
+      "id": "pd7",
+      "type": "heading",
+      "cols": 10,
+      "props": {
+       "text": "🔎 Джерела на підтвердження",
+       "size": "3"
+      }
+     },
+     {
+      "id": "pd8",
+      "type": "source-review",
+      "cols": 10,
+      "props": {}
      }
     ]
    },
