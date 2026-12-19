@@ -26,7 +26,7 @@ textarea.code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-h
 .uib-grp{color:var(--e-muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px}
 .uib-grp:first-child{margin-top:0}
 .uib-pal{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.uib-pal div{background:var(--e-p2);border:1px solid var(--e-border);border-radius:8px;padding:9px 8px;cursor:grab;display:flex;gap:7px;align-items:center;font-size:13px;user-select:none}
+.uib-pal div{min-width:0;overflow-wrap:anywhere;background:var(--e-p2);border:1px solid var(--e-border);border-radius:8px;padding:9px 8px;cursor:grab;display:flex;gap:7px;align-items:center;font-size:13px;user-select:none}
 .uib-pal div:hover{border-color:var(--e-acc)}
 .uib-pal i{font-style:normal;width:20px;text-align:center}
 .uib-hint{color:var(--e-muted);font-size:12px;line-height:1.45;margin-top:10px}

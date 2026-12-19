@@ -99,7 +99,7 @@
     <header class="uib-top">
       <span class="logo">🛠 Конструктор</span>
       <input class="uib-in name" id="uib-name" title="Назва інтерфейсу">
-      <button class="uib-btn" id="uib-open">📂 Відкрити</button>
+      <button class="uib-btn" id="uib-open" title="Зібрані інтерфейси й шаблони (зокрема стандартний)">📂 Відкрити / шаблони</button>
       <button class="uib-btn" id="uib-new">＋ Новий</button>
       <button class="uib-btn" id="uib-undo" title="Скасувати (Ctrl+Z)">↶</button>
       <button class="uib-btn" id="uib-redo" title="Повторити (Ctrl+Y)">↷</button>
@@ -384,6 +384,12 @@
     const d = RT.blocks[b.type] || {};
     w.className = 'uib-item' + (E.sel === b.id ? ' sel' : '') + (RT.canSee(b, E.viewRole) ? '' : ' hidden-role') + (E.mobile && b.hideMobile ? ' mob-hidden' : '');
     w.style.gridColumn = `span ${Math.min(12, Math.max(1, +b.cols || 12))}`;
+    // grid-row / grid-column-start зі «свого стилю» — на обгортку, щоб полотно
+    // розкладалось так само, як готовий інтерфейс
+    String(b.style || '').split(';').forEach(d => {
+      const [k, ...v] = d.split(':');
+      if (/^\s*grid-(row|column-start|column-end|row-start|row-end)\s*$/.test(k || '')) w.style.setProperty(k.trim(), v.join(':').trim());
+    });
     w.draggable = !E.interact;
     w.dataset.id = b.id;
     w.innerHTML = `<div class="uib-tool"><span>${esc(d.icon || '')} ${esc(d.label || b.type)} · ${b.cols}/12</span>
@@ -565,12 +571,28 @@
     let r;
     try { r = await api('/list'); } catch (e) { $('#uib-ol', m).textContent = e.message; return; }
     const box = $('#uib-ol', m);
-    if (!r.items.length) { box.innerHTML = '<div class="uib-hint">Ще жодного — збери перший і натисни «Зберегти як застосунок».</div>'; return; }
-    box.innerHTML = r.items.map(it => `<div class="uib-list-item"><div style="flex:1"><b>${esc(it.name)}</b> ${it.active ? '<span class="st" style="color:#3ccf8e">● активний</span>' : ''}
+    let tpl = { items: [] };
+    try { tpl = await api('/templates'); } catch (e) { /* без шаблонів */ }
+    const tplHtml = tpl.items.length ? '<div class="uib-grp">Шаблони — відкриваються як новий, оригінал не змінюється</div>' + tpl.items.map((t, i) =>
+      `<div class="uib-list-item"><div style="flex:1"><b>📦 ${esc(t.name)}</b><div class="d">${esc(t.description)}</div></div>
+       <button class="uib-btn" data-tpl="${i}">Відкрити як новий</button></div>`).join('') + '<div class="uib-grp">Зібрані</div>' : '';
+    const bindTpl = () => $$('[data-tpl]', box).forEach(b => b.onclick = () => {
+      if (E.dirty && !confirm('Незбережені зміни пропадуть. Відкрити шаблон?')) return;
+      const t = tpl.items[+b.dataset.tpl];
+      Object.assign(E, { id: null, name: t.name.replace(/\s*\(шаблон\)\s*/i, '') + ' (мій)', description: t.description,
+        layout: RT.normalize(t.layout), page: 0, sel: null, hist: [], fut: [], dirty: true });
+      $('#uib-name').value = E.name;
+      history.replaceState(null, '', location.pathname);
+      m.remove(); runUserJs(false); RT.injectCss('uib-user-css', E.layout.css); renderAll();
+      toast('Шаблон відкрито. Зміни — і збережи як свій застосунок');
+    });
+    if (!r.items.length) { box.innerHTML = tplHtml + '<div class="uib-hint">Ще жодного — збери перший і натисни «Зберегти як застосунок».</div>'; bindTpl(); return; }
+    box.innerHTML = tplHtml + r.items.map(it => `<div class="uib-list-item"><div style="flex:1"><b>${esc(it.name)}</b> ${it.active ? '<span class="st" style="color:#3ccf8e">● активний</span>' : ''}
       <div class="d">${esc(it.id)} · v${esc(it.version)} · ${it.status === 'enabled' ? 'увімкнений' : 'вимкнений'}</div></div>
       <button class="uib-btn" data-o="${esc(it.id)}">Відкрити</button>
       ${it.active ? '' : `<button class="uib-btn" data-act="${esc(it.id)}" title="Показувати всім замість поточного">Зробити активним</button>`}
       <button class="uib-btn danger" data-del="${esc(it.id)}" title="Видалити">🗑</button></div>`).join('');
+    bindTpl();
     $$('[data-o]', box).forEach(b => b.onclick = async () => {
       if (E.dirty && !confirm('Незбережені зміни пропадуть. Відкрити інший?')) return;
       m.remove(); await loadUi(b.dataset.o);
@@ -598,6 +620,7 @@
       $('#uib-name').value = E.name;
       history.replaceState(null, '', '?id=' + encodeURIComponent(id));
       runUserJs(false);
+      RT.injectCss('uib-user-css', E.layout.css);
       renderAll();
     } catch (e) { toast('Не вдалося відкрити: ' + e.message, true); }
   }
