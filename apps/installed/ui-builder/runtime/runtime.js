@@ -761,7 +761,8 @@
     ],
     render(el, p, ctx) {
       const page = (p.custom || p.page || 'pending').trim();
-      const h = +p.height ? p.height + 'px' : 'calc(100vh - 120px)';
+      // у конструкторі — нижче, щоб сторінку було видно цілком і її легко обійти
+      const h = +p.height ? p.height + 'px' : (ctx.editing ? '420px' : 'calc(100vh - 120px)');
       el.innerHTML = `<iframe src="/ui/ui-standard?embed=${encodeURIComponent(page)}" style="width:100%;height:${h};border:0;border-radius:var(--u-radius);background:var(--u-panel);display:block" loading="lazy"></iframe>`;
       if (ctx.editing) el.insertAdjacentHTML('beforeend', '<div class="uirt-muted" style="font-size:.8em;margin-top:4px">Стандартний інтерфейс має бути увімкнений у «Застосунках».</div>');
     },

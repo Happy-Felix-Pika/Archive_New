@@ -9,6 +9,8 @@ async function uiBuilderPageInit(root) {
     r = await res.json();
     if (!res.ok) throw new Error(r.error || res.status);
   } catch (e) { root.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  let tpl = { items: [] };
+  try { tpl = await (await fetch('/api/apps/ui-builder/templates', { credentials: 'same-origin' })).json(); } catch (e) { /* */ }
   root.innerHTML = `
     <div class="card" style="padding:18px;margin-bottom:14px">
       <h3 style="margin:0 0 6px">🛠 Конструктор інтерфейсу</h3>
@@ -17,6 +19,15 @@ async function uiBuilderPageInit(root) {
         стандартний лишається, і повернутись до нього можна будь-коли (<code>/ui-select</code>).</div>
       <a class="btn btn-primary" href="${ED}" target="_blank">＋ Новий інтерфейс</a>
     </div>
+    ${(tpl.items || []).length ? `<div class="card" style="padding:18px;margin-bottom:14px">
+      <h4 style="margin:0 0 4px">Шаблони</h4>
+      <div class="muted" style="font-size:12px;margin-bottom:8px">Відкриваються в конструкторі як новий інтерфейс — оригінал не змінюється. Можна подивитись, як що налаштовано, і зберегти як свій.</div>
+      ${tpl.items.map(t => `
+        <div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border,#333)">
+          <div style="flex:1"><b>📦 ${esc(t.name)}</b><div class="muted" style="font-size:12px">${esc(t.description)}</div></div>
+          <a class="btn btn-ghost btn-sm" href="${ED}?template=${encodeURIComponent(t.id)}" target="_blank">Відкрити в конструкторі</a>
+        </div>`).join('')}
+    </div>` : ''}
     <div class="card" style="padding:18px">
       <h4 style="margin:0 0 10px">Зібрані</h4>
       ${r.items.length ? r.items.map(it => `

@@ -179,6 +179,7 @@
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && E.sel) { e.preventDefault(); removeBlock(E.sel); }
       else if (e.key === 'Escape' && !typing && E.sel) { E.sel = null; renderCanvas(); renderRight(); }
     });
+    window.addEventListener('scroll', () => { if (window.scrollY || window.scrollX) window.scrollTo(0, 0); });
     window.addEventListener('beforeunload', e => { if (E.dirty) { e.preventDefault(); e.returnValue = ''; } });
   }
 
@@ -459,8 +460,12 @@
     blocks.splice(idx, 0, b);
     E.sel = b.id;
     renderCanvas(); renderRight();
-    const el = $(`.uib-item[data-id="${b.id}"]`);
-    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // прокручуємо лише полотно (scrollIntoView зсував би всю сторінку редактора)
+    const el = $(`.uib-item[data-id="${b.id}"]`), st = $('#uib-stage');
+    if (el && st) {
+      const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect();
+      if (r.top < sr.top || r.bottom > sr.bottom) st.scrollBy({ top: r.top - sr.top - 40, behavior: 'smooth' });
+    }
   }
 
   function removeBlock(id) {
@@ -673,8 +678,22 @@
     }
     E.me = me;
     shell();
-    const id = new URLSearchParams(location.search).get('id');
+    const qs = new URLSearchParams(location.search);
+    const id = qs.get('id'), tplId = qs.get('template');
     if (id) { E.layout = starter(); await loadUi(id); }
+    else if (tplId) {
+      E.layout = starter();
+      try {
+        const t = ((await api('/templates')).items || []).find(x => x.id === tplId);
+        if (!t) throw new Error('немає шаблону «' + tplId + '»');
+        Object.assign(E, { name: t.name.replace(/\s*\(шаблон\)\s*/i, '') + ' (мій)', description: t.description,
+          layout: RT.normalize(t.layout), dirty: true });
+        $('#uib-name').value = E.name;
+        history.replaceState(null, '', location.pathname);
+        runUserJs(false);
+      } catch (e) { toast('Не вдалося відкрити шаблон: ' + e.message, true); }
+      renderAll();
+    }
     else { E.layout = starter(); renderAll(); }
     RT.injectCss('uib-user-css', E.layout.css);
   }
