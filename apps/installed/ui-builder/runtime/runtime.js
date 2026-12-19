@@ -169,6 +169,8 @@
 
   RT._tagNames = RT._tagNames || {};
   const AsyncFn = Object.getPrototypeOf(async function () { /* */ }).constructor;
+  RT.fmtSize = n => { n = +n || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' ГБ' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : n >= 1024 ? Math.round(n / 1024) + ' КБ' : n + ' Б'; };
+  RT.fmtDate = v => { try { return new Date(v).toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return v || ''; } };
   RT.myCaps = RT.myCaps || [];
   RT.permSettings = RT.permSettings || null;   // у адміна — повні налаштування (щоб «Дивитись як» у редакторі був чесним)
   RT.loadPerms = async () => {
@@ -286,7 +288,8 @@
             return `<div data-pool="${esc(pl.name || pl)}" title="Відкрити весь пул (P)" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px 12px;min-width:220px">
               <span>${pl.linked ? '🔗' : '📖'}</span><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px">${esc(pl.name || pl)}</b>
               <div style="flex:1;height:4px;background:rgba(255,255,255,.15);border-radius:2px;min-width:50px"><div style="height:100%;border-radius:2px;background:var(--u-accent);width:${tt ? Math.min(100, Math.round(((o || 1) / tt) * 100)) : 0}%"></div></div>
-              <span style="font-size:.8em;opacity:.75;white-space:nowrap">стор. ${o || '?'}${tt && (o || 0) <= tt ? ' з ' + tt : ''}</span></div>`;
+              <span style="font-size:.8em;opacity:.75;white-space:nowrap">стор. ${o || '?'}${tt && (o || 0) <= tt ? ' з ' + tt : ''}</span>
+              ${h.poolEdit && local && mod && RT.openPoolEditor && m.artist_id ? `<b data-pe="${esc(pl.name || pl)}" title="Редагувати цей пул" style="cursor:pointer;opacity:.8">✎</b>` : ''}</div>`;
           }).join('')}</div>` : ''}
           ${tags.length || local ? `<div data-v="tgl" style="cursor:pointer;font-size:.85em;opacity:.8;user-select:none">🏷 ${tags.length} тегів <span>${RT._tagsOpen ? '▴' : '▾'}</span></div>
             <div data-v="tags" style="display:${RT._tagsOpen ? 'flex' : 'none'};flex-direction:column;gap:8px;max-height:34vh;overflow:auto">
@@ -305,7 +308,8 @@
         on('fav', async () => { try { const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' }); bar.querySelector('[data-v="fav"]').textContent = r.is_favorite ? '★' : '☆'; } catch (e) { RT.toast(e.message, true); } });
         on('afav', async () => { try { const r = await RT.api(`/api/artists/${m.artist_id}/favorite`, { method: 'POST' }); bar.querySelector('[data-v="afav"]').textContent = (r.fav ?? !m.artist_fav) ? '💜' : '🤍'; m.artist_fav = r.fav; delete _cache.artists; } catch (e) { RT.toast(e.message, true); } });
         on('artist', () => { if (m.artist_id) h.artist(m); });
-        bar.querySelectorAll('[data-pool]').forEach(a => a.onclick = () => h.pool(a.dataset.pool, m));
+        bar.querySelectorAll('[data-pool]').forEach(a => a.onclick = e => { if (e.target.closest('[data-pe]')) return; h.pool(a.dataset.pool, m); });
+        bar.querySelectorAll('[data-pe]').forEach(x => x.onclick = e => { e.stopPropagation(); RT.openPoolEditor({ artistId: m.artist_id, pool: x.dataset.pe, lockArtist: true, onClose: refresh }); });
         bar.querySelectorAll('[data-tag]').forEach(c => c.onclick = e => {
           if (e.target.dataset.rm) return;
           h.tag(+c.dataset.tag, c.dataset.tn);
@@ -1029,6 +1033,7 @@
       { k: 'tbArtist', label: 'Панель: вибір автора', type: 'bool', def: false },
       { k: 'tbPool', label: 'Панель: вибір пулу', type: 'bool', def: false },
       { k: 'tbTags', label: 'Панель: теги (показати / сховати)', type: 'bool', def: false },
+      { k: 'poolEdit', label: '✎ «Редагувати пул» прямо на пулі (модераторам)', type: 'bool', def: true },
       { k: 'tbShuffle', label: 'Панель: «Перемішати»', type: 'bool', def: false },
       { k: 'tbFav', label: 'Панель: ★ лише улюблене', type: 'bool', def: false },
       { k: 'tbSize', label: 'Панель: ▦ перемкнути «по одній» / плитки', type: 'bool', def: false },
@@ -1079,6 +1084,7 @@
           (p.tbShuffle ? '<button class="uirt-btn" data-tb="shuffle">↺ Перемішати</button>' : '') +
           (p.tbFav && local ? btn('fav', S.fav ? '★' : '☆', S.fav) : '') +
           (p.tbSize ? btn('size', '▦', S.grid) : '') +
+          (p.poolEdit !== false && S.pool && S.source === 'local' && RT.openPoolEditor && ['moderator', 'admin'].includes(ctx.role) && S.artist && S.artist.id !== 'fav' ? '<button class="uirt-btn ghost" data-tb="pooledit" title="Редагувати цей пул">✎ Редагувати пул</button>' : '') +
           (hist.length ? '<button class="uirt-btn ghost" data-tb="back" title="Назад (Backspace)">← Назад</button>' : '');
         const src = bar.querySelector('[data-src]');
         if (src) { src.value = S.source; src.onchange = () => { S.source = src.value; S.artist = null; S.pool = ''; drawBar(); load(); }; }
@@ -1120,6 +1126,7 @@
         if (k === 'fav') { S.fav = !S.fav; drawBar(); load(); return; }
         if (k === 'size') { S.grid = !S.grid; drawBar(); render(); return; }
         if (k === 'back') { goBack(); return; }
+        if (k === 'pooledit') { RT.openPoolEditor({ artistId: S.artist.id, pool: S.pool, lockArtist: true, onClose: () => load() }); return; }
         if (k === 'artist') {
           let list = [];
           try { list = local ? await RT.artists() : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/artists`); } catch (e) { /* */ }
@@ -1308,6 +1315,7 @@
           drawBar();
           RT.toast(`${tn || id}: ${S.tags.includes(id) ? '+ у пошуку' : S.hide.includes(id) ? '− заборонено' : 'прибрано'} · «▶ Застосувати» під панеллю`);
         },
+        poolEdit: p.poolEdit !== false,
         tagState: bar ? (id => S.tags.includes(id) ? 'inc' : S.hide.includes(id) ? 'exc' : '') : null,
       };
       function render(startId) {

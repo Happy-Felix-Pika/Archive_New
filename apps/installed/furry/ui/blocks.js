@@ -15,6 +15,8 @@
       { k: 'filter', label: 'Поле пошуку', type: 'bool', def: true },
       { k: 'favOnly', label: 'Лише улюблені автори', type: 'bool' },
       { k: 'count', label: 'Показувати кількість', type: 'bool', def: true },
+      { k: 'size', label: 'Показувати, скільки важить', type: 'bool', def: false },
+      { k: 'dupCheck', label: 'Коли востаннє перевірявся на дублікати', type: 'bool', def: false },
       { k: 'height', label: 'Висота списку, px (0 — без прокрутки)', type: 'number', def: 600 },
       { k: 'target', label: 'Після вибору перейти на сторінку (id)', type: 'text' },
       sizeProp,
@@ -39,7 +41,8 @@
         const q = (el.querySelector('input') || {}).value?.toLowerCase() || '';
         const cur = (RT.state.filter || {}).artist_id;
         const items = list.filter(a => !q || String(a.artist_name).toLowerCase().includes(q));
-        const n = a => p.count ? `<b>${a.total_files || 0}</b>` : '';
+        const extra = a => [p.size ? '💾 ' + RT.fmtSize(a.total_size) : '', p.dupCheck ? '🔍 ' + (a.last_dup_check ? RT.fmtDate(a.last_dup_check) : 'ще ні') : ''].filter(Boolean).join(' · ');
+        const n = a => (extra(a) ? `<span class="uirt-muted" style="font-size:.8em;margin-left:auto;margin-right:8px">${extra(a)}</span>` : '') + (p.count ? `<b>${a.total_files || 0}</b>` : '');
         body.className = 'body';
         if (p.view === 'chips') {
           body.innerHTML = `<div class="uirt-chips">${items.map(a => `<button class="uirt-chip ${a.id === cur ? 'on' : ''}" data-id="${a.id}">${esc(a.artist_name)} ${n(a)}</button>`).join('')}</div>`;
@@ -75,10 +78,12 @@
       { k: 'limit', label: 'Скільки (0 — всі)', type: 'number', def: 0 },
       { k: 'height', label: 'Висота списку, px (0 — без прокрутки)', type: 'number', def: 400 },
       { k: 'target', label: 'Після вибору перейти на сторінку (id)', type: 'text' },
+      { k: 'edit', label: 'Кнопка ✎ «Редагувати пул» (модераторам)', type: 'bool', def: true },
     ],
     async render(el, p, ctx) {
       const draw = async () => {
         const f = RT.state.filter || {};
+        const ed = p.edit !== false && RT.canEditPools(ctx.role);
         let artistId = '';
         if (p.artist) {
           const a = (await RT.artists().catch(() => [])).find(x => (x.artist_name || '').toLowerCase() === p.artist.toLowerCase().replace(/^@/, ''));
@@ -92,8 +97,13 @@
         rows = Array.isArray(rows) ? rows : [];
         if (+p.limit > 0) rows = rows.slice(0, +p.limit);
         el.innerHTML = rows.length ? `<div class="uirt-list" ${+p.height ? `style="--h:${+p.height}px"` : ''}>` + rows.map((r, i) =>
-          `<div class="row ${f.pool === r.name && String(f.artist_id) === String(r.artist_id) ? 'on' : ''}" data-i="${i}"><span>📚 ${esc(r.name)}${artistId ? '' : ` <span class="uirt-muted">· ${esc(r.artist_name)}</span>`}</span><b>${r.cnt || 0}</b></div>`).join('') + '</div>'
+          `<div class="row ${f.pool === r.name && String(f.artist_id) === String(r.artist_id) ? 'on' : ''}" data-i="${i}"><span>📚 ${esc(r.name)}${artistId ? '' : ` <span class="uirt-muted">· ${esc(r.artist_name)}</span>`}</span><span style="display:flex;gap:8px;align-items:center"><b>${r.cnt || 0}</b>${ed ? `<a href="#" data-ed="${i}" title="Редагувати пул" style="text-decoration:none">✎</a>` : ''}</span></div>`).join('') + '</div>'
           : '<span class="uirt-muted">Пулів немає</span>';
+        el.querySelectorAll('[data-ed]').forEach(x => x.onclick = e => {
+          e.preventDefault(); e.stopPropagation();
+          const r = rows[+x.dataset.ed];
+          RT.openPoolEditor({ artistId: r.artist_id, pool: r.name, lockArtist: true, onClose: draw });
+        });
         el.querySelectorAll('[data-i]').forEach(x => x.onclick = () => {
           const r = rows[+x.dataset.i];
           const on = f.pool === r.name && String(f.artist_id) === String(r.artist_id);
@@ -210,7 +220,7 @@
         c.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           ${p.fav ? `<b data-fav style="cursor:pointer;font-size:1.15em" title="Улюблений">${a.is_fav ? '★' : '☆'}</b>` : ''}
           <b data-name style="cursor:pointer">${esc(a.artist_name)}</b>
-          ${p.stats ? `<span class="uirt-muted" style="font-size:.85em">${a.total_files || 0} файлів · оновлено ${dt(a.last_download)}${a.last_dup_check ? ' · 🔍 ' + dt(a.last_dup_check) : ''}${a.pending_count ? ` · ⏳ ${a.pending_count}` : ''}</span>` : ''}
+          ${p.stats ? `<span class="uirt-muted" style="font-size:.85em">${a.total_files || 0} файлів · 💾 ${RT.fmtSize(a.total_size)} · ⬇ оновлено ${dt(a.last_download)} · <span title="Остання особиста перевірка на дублікати (кнопка 🔍)">🔍 дублікати перевірено: ${a.last_dup_check ? RT.fmtDate(a.last_dup_check) : 'ще ні'}</span>${a.pending_count ? ` · ⏳ на перевірку ${a.pending_count}` : ''}</span>` : ''}
           <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           ${p.auto ? `<label style="display:flex;gap:4px;align-items:center;font-size:.85em"><input type="checkbox" data-auto ${a.auto_update ? 'checked' : ''}> авто</label>` : ''}
           ${p.actions ? '<button class="uirt-btn ghost" data-run title="Докачати нове">⬇</button><button class="uirt-btn ghost" data-dup title="Пошук дублікатів">🔍</button><button class="uirt-btn ghost" data-pools title="Перевірити пули">📚</button>' : ''}
@@ -334,70 +344,107 @@
     params: [{ k: 'enabled', label: 'Увімкнути (зняти — вимкнути)', type: 'bool', def: true }],
     async run(a) { await RT.api('/api/artists/auto-update-bulk', { method: 'POST', body: { enabled: !!a.enabled } }); delete RT._c; return a.enabled ? '✓ Автооновлення увімкнено всім' : '✓ Автооновлення вимкнено всім'; } };
 
+  // ── редактор пулу: у блоці, а також вікном прямо з пулу (стрічка, переглядач, «Пули») ──
+  function poolEditor(el, o, ctx) {
+    const S = { artist: null, pool: o.pool || '', sel: new Set() };
+    let arts = [];
+    let t = +o.thumb || 90;
+    const find = v => { v = String(v || '').trim().replace(/^@/, '').toLowerCase(); return arts.find(a => a.artist_name.toLowerCase() === v || (a.folder_name || '').toLowerCase() === '@' + v) || null; };
+    const pick = () => {
+      if (o.artistId) S.artist = arts.find(a => String(a.id) === String(o.artistId)) || S.artist;
+      else if (o.artist) S.artist = find(o.artist);
+      else if (!S.artist) { const f = RT.state.filter || {}; if (f.artist_id) S.artist = arts.find(a => a.id === f.artist_id) || null; }
+    };
+    const artistField = () => `Автор: <input class="uirt-input" data-a list="pe-arts" placeholder="почни писати ім’я…" value="${esc(S.artist ? S.artist.artist_name : '')}" style="width:220px">
+      <datalist id="pe-arts">${arts.map(a => `<option value="${esc(a.artist_name)}">`).join('')}</datalist>`;
+    const bindA = () => {
+      const a = el.querySelector('[data-a]');
+      if (!a) return;
+      const apply = () => { const x = find(a.value); if (x && (!S.artist || x.id !== S.artist.id)) { S.artist = x; o.artistId = x.id; S.pool = ''; S.sel.clear(); draw(); } };
+      a.oninput = apply; a.onchange = () => { apply(); if (!find(a.value)) RT.toast('Немає автора «' + a.value + '»', true); };
+    };
+    const draw = async () => {
+      pick();
+      if (!S.artist) { el.innerHTML = `<div style="display:flex;gap:8px;align-items:center">${artistField()}</div>`; bindA(); el.querySelector('[data-a]').focus(); return; }
+      let names = [], files = [];
+      try {
+        names = await RT.api(`/api/artists/${S.artist.id}/pool-names`);
+        files = await RT.api(`/api/artists/${S.artist.id}/pool-editor?subfolder=${encodeURIComponent(S.pool)}`);
+      } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
+      names = (Array.isArray(names) ? names : (names.items || [])).map(n => typeof n === 'string' ? n : n.name);
+      el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          ${o.lockArtist ? `<b>@${esc(S.artist.artist_name)}</b>` : artistField()}
+          Пул: <select class="uirt-input" data-p style="width:auto"><option value="">— файли поза пулами —</option>${names.map(n => `<option value="${esc(n)}" ${n === S.pool ? 'selected' : ''}>📚 ${esc(n)}</option>`).join('')}</select>
+          ${S.pool ? '<button class="uirt-btn ghost" data-del style="color:#ff8080">🗑 Видалити пул</button>' : ''}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <b>Виділено: <span class="n">${S.sel.size}</span></b>
+          <button class="uirt-btn" data-mv>↪ У пул…</button><button class="uirt-btn ghost" data-all>Виділити все</button><button class="uirt-btn ghost" data-none>Зняти</button>
+          <span class="uirt-muted" style="font-size:.82em">Номер — сторінка в пулі · клік по картинці — відкрити</span>
+          <label class="uirt-muted" style="margin-left:auto;font-size:.85em;display:flex;gap:6px;align-items:center">🔍 <input type="range" data-z min="70" max="320" value="${t}"></label></div>
+        <div data-grid style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${t + 20}px,1fr));gap:8px">${files.map(f => `<div class="uirt-card" style="padding:6px;text-align:center">
+          <label style="cursor:pointer;display:block"><input type="checkbox" data-s="${f.id}" ${S.sel.has(f.id) ? 'checked' : ''}></label>
+          <img src="/api/gallery/thumb/${f.id}" data-v="${f.id}" loading="lazy" title="Відкрити на весь екран" style="width:100%;aspect-ratio:1;object-fit:contain;background:rgba(0,0,0,.25);border-radius:6px;display:block;margin:4px auto;cursor:zoom-in">
+          ${S.pool ? `<input class="uirt-input" type="number" data-pg="${f.id}" value="${f.pool_order ?? ''}" placeholder="стор." style="padding:3px 6px;font-size:.85em;width:100%;box-sizing:border-box">` : ''}
+          <div class="uirt-muted" style="font-size:.72em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.filename)}</div></div>`).join('') || '<div class="uirt-muted">Файлів немає</div>'}</div>`;
+      bindA();
+      el.querySelector('[data-p]').onchange = e => { S.pool = e.target.value; S.sel.clear(); draw(); };
+      // картинку — на весь екран, ← → гортають усі файли редактора
+      const list = files.map(f => ({ gallery: f.id }));
+      el.querySelectorAll('[data-v]').forEach((im, i) => im.onclick = () => RT.viewer.open(list, i));
+      el.querySelector('[data-z]').oninput = e => { t = +e.target.value; o.thumb = t; el.querySelector('[data-grid]').style.gridTemplateColumns = `repeat(auto-fill,minmax(${t + 20}px,1fr))`; };
+      el.querySelectorAll('[data-s]').forEach(c => c.onchange = () => { c.checked ? S.sel.add(+c.dataset.s) : S.sel.delete(+c.dataset.s); el.querySelector('.n').textContent = S.sel.size; });
+      el.querySelector('[data-all]').onclick = () => { files.forEach(f => S.sel.add(f.id)); draw(); };
+      el.querySelector('[data-none]').onclick = () => { S.sel.clear(); draw(); };
+      el.querySelectorAll('[data-pg]').forEach(i => i.onchange = async () => {
+        try { await RT.api(`/api/downloads/${i.dataset.pg}/set-page`, { method: 'POST', body: { pool_order: i.value ? parseInt(i.value) : null, pool: S.pool } }); o.changed = true; }
+        catch (e) { RT.toast(e.message, true); }
+      });
+      el.querySelector('[data-mv]').onclick = async () => {
+        if (!S.sel.size) { RT.toast('Спершу виділи файли', true); return; }
+        const name = prompt(`У який пул? Існуючі: ${names.join(', ') || '—'}\nНова назва — створить новий. Порожньо — прибрати з пулів.`, S.pool);
+        if (name === null) return;
+        try { await RT.api(`/api/artists/${S.artist.id}/pool-assign`, { method: 'POST', body: { download_ids: [...S.sel], pool_name: name.trim() } }); S.sel.clear(); o.changed = true; RT.toast('✓ Готово'); draw(); }
+        catch (e) { RT.toast(e.message, true); }
+      };
+      const del = el.querySelector('[data-del]');
+      if (del) del.onclick = async () => {
+        if (!confirm(`Видалити пул «${S.pool}»? Роботи лишаться в автора, пул зникне.`)) return;
+        try { await RT.api(`/api/artists/${S.artist.id}/pool-delete`, { method: 'POST', body: { pool_name: S.pool } }); S.pool = ''; o.changed = true; draw(); }
+        catch (e) { RT.toast(e.message, true); }
+      };
+    };
+    RT.artists().catch(() => []).then(a => { arts = a.slice().sort((x, y) => String(x.artist_name).localeCompare(String(y.artist_name))); draw(); });
+    return { redraw: draw, follow: () => { if (!o.artist && !o.lockArtist) { S.artist = null; S.pool = ''; draw(); } } };
+  }
+
+  // вікно редактора пулу — кнопкою «✎» прямо з пулу
+  RT.openPoolEditor = (o = {}) => {
+    const m = document.createElement('div');
+    m.className = 'uirt-root';
+    m.style.cssText = 'position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px;min-height:0;z-index:9990;font-family:var(--u-font,system-ui,sans-serif);color:var(--u-text,#eee)';
+    m.innerHTML = `<div class="uirt-card" style="width:min(1100px,100%);max-height:92vh;overflow:auto">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><b style="flex:1">📚 Редактор пулу</b><button class="uirt-btn ghost" data-x>✕</button></div><div data-b></div></div>`;
+    document.body.appendChild(m);
+    const st = { ...o, thumb: o.thumb || 110 };
+    const close = () => { m.remove(); document.removeEventListener('keydown', esc_); if (st.changed && o.onClose) o.onClose(); };
+    const esc_ = e => { if (e.key === 'Escape' && !document.querySelector('.uirt-viewer')) { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', esc_, true);
+    m.onclick = e => { if (e.target === m) close(); };
+    m.querySelector('[data-x]').onclick = close;
+    poolEditor(m.querySelector('[data-b]'), st, RT.ctx || {});
+  };
+  RT.canEditPools = role => ['moderator', 'admin'].includes(role || (RT.ctx || {}).role);
+
   blocks['pool-editor'] = {
     label: 'Редактор пулів', icon: '📚', group: 'admin',
     props: [
-      { k: 'artist', label: 'Автор (порожньо — вибраний у інших блоках або спитати)', type: 'text' },
+      { k: 'artist', label: 'Автор (порожньо — вибраний у інших блоках або впиши в полі)', type: 'text' },
       { k: 'thumb', label: 'Розмір мініатюр, px', type: 'number', def: 90 },
     ],
     async render(el, p, ctx) {
-      if (!['moderator', 'admin'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
-      const arts = await RT.artists().catch(() => []);
-      const S = { artist: null, pool: '', sel: new Set() };
-      const pick = () => {
-        const f = RT.state.filter || {};
-        S.artist = p.artist ? arts.find(a => a.artist_name.toLowerCase() === p.artist.toLowerCase()) : (f.artist_id ? arts.find(a => a.id === f.artist_id) : S.artist);
-      };
-      const draw = async () => {
-        pick();
-        const opts = arts.slice().sort((a, b) => String(a.artist_name).localeCompare(String(b.artist_name)))
-          .map(a => `<option value="${a.id}" ${S.artist && S.artist.id === a.id ? 'selected' : ''}>${esc(a.artist_name)}</option>`).join('');
-        if (!S.artist) { el.innerHTML = `<div style="display:flex;gap:8px;align-items:center">Автор: <select class="uirt-input" data-a style="width:auto"><option value="">— обери —</option>${opts}</select></div>`; bindA(); return; }
-        let names = [], files = [];
-        try {
-          names = await RT.api(`/api/artists/${S.artist.id}/pool-names`);
-          files = await RT.api(`/api/artists/${S.artist.id}/pool-editor?subfolder=${encodeURIComponent(S.pool)}`);
-        } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
-        const t = +p.thumb || 90;
-        el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-            Автор: <select class="uirt-input" data-a style="width:auto">${opts}</select>
-            Пул: <select class="uirt-input" data-p style="width:auto"><option value="">— файли поза пулами —</option>${names.map(n => `<option value="${esc(n)}" ${n === S.pool ? 'selected' : ''}>📚 ${esc(n)}</option>`).join('')}</select>
-            ${S.pool ? '<button class="uirt-btn ghost" data-del style="color:#ff8080">🗑 Видалити пул</button>' : ''}</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-            <b>Виділено: <span class="n">${S.sel.size}</span></b>
-            <button class="uirt-btn" data-mv>↪ У пул…</button><button class="uirt-btn ghost" data-all>Виділити все</button><button class="uirt-btn ghost" data-none>Зняти</button>
-            <span class="uirt-muted" style="font-size:.82em">Номер — сторінка в пулі</span></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${t + 20}px,1fr));gap:8px">${files.map(f => `<div class="uirt-card" style="padding:6px;text-align:center">
-            <label style="cursor:pointer;display:block"><input type="checkbox" data-s="${f.id}" ${S.sel.has(f.id) ? 'checked' : ''}>
-            <img src="/api/gallery/thumb/${f.id}" loading="lazy" style="width:${t}px;height:${t}px;object-fit:cover;border-radius:6px;display:block;margin:4px auto"></label>
-            ${S.pool ? `<input class="uirt-input" type="number" data-pg="${f.id}" value="${f.pool_order ?? ''}" placeholder="стор." style="padding:3px 6px;font-size:.85em">` : ''}
-            <div class="uirt-muted" style="font-size:.72em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.filename)}</div></div>`).join('') || '<div class="uirt-muted">Файлів немає</div>'}</div>`;
-        bindA();
-        el.querySelector('[data-p]').onchange = e => { S.pool = e.target.value; S.sel.clear(); draw(); };
-        el.querySelectorAll('[data-s]').forEach(c => c.onchange = () => { c.checked ? S.sel.add(+c.dataset.s) : S.sel.delete(+c.dataset.s); el.querySelector('.n').textContent = S.sel.size; });
-        el.querySelector('[data-all]').onclick = () => { files.forEach(f => S.sel.add(f.id)); draw(); };
-        el.querySelector('[data-none]').onclick = () => { S.sel.clear(); draw(); };
-        el.querySelectorAll('[data-pg]').forEach(i => i.onchange = async () => {
-          try { await RT.api(`/api/downloads/${i.dataset.pg}/set-page`, { method: 'POST', body: { pool_order: i.value ? parseInt(i.value) : null, pool: S.pool } }); }
-          catch (e) { RT.toast(e.message, true); }
-        });
-        el.querySelector('[data-mv]').onclick = async () => {
-          if (!S.sel.size) { RT.toast('Спершу виділи файли', true); return; }
-          const name = prompt(`У який пул? Існуючі: ${names.join(', ') || '—'}\nНова назва — створить новий. Порожньо — прибрати з пулів.`, S.pool);
-          if (name === null) return;
-          try { await RT.api(`/api/artists/${S.artist.id}/pool-assign`, { method: 'POST', body: { download_ids: [...S.sel], pool_name: name.trim() } }); S.sel.clear(); RT.toast('✓ Готово'); draw(); }
-          catch (e) { RT.toast(e.message, true); }
-        };
-        const del = el.querySelector('[data-del]');
-        if (del) del.onclick = async () => {
-          if (!confirm(`Видалити пул «${S.pool}»? Роботи лишаться в автора, пул зникне.`)) return;
-          try { await RT.api(`/api/artists/${S.artist.id}/pool-delete`, { method: 'POST', body: { pool_name: S.pool } }); S.pool = ''; draw(); }
-          catch (e) { RT.toast(e.message, true); }
-        };
-      };
-      const bindA = () => { const a = el.querySelector('[data-a]'); if (a) a.onchange = () => { S.artist = arts.find(x => String(x.id) === a.value) || null; S.pool = ''; S.sel.clear(); draw(); }; };
-      ctx.on('filter', () => { if (!p.artist) { S.pool = ''; draw(); } });
-      draw();
+      if (!RT.canEditPools(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
+      const ed = poolEditor(el, { artist: p.artist, thumb: p.thumb }, ctx);
+      ctx.on('filter', () => ed.follow());
     },
   };
 
