@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archive — інтерфейс</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+<style>
+  :root{--bg:#0d0f14;--surface:#151821;--surface2:#1c2030;--border:#2a2f40;--text:#e6e8ef;--muted:#8a90a3;--accent:#7c6af7;--red:#e5534b;--green:#5ccf86}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:20px}
+  .box{width:min(560px,100%);background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:28px}
+  h1{font-size:18px;margin:0 0 6px}
+  .brand{font-family:ui-monospace,monospace;color:var(--accent);font-weight:700;letter-spacing:.06em;font-size:13px;margin-bottom:14px}
+  p{color:var(--muted);margin:6px 0 16px}
+  input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--text);font:inherit;margin-bottom:10px;outline:none}
+  button{font:inherit;border-radius:8px;padding:10px 14px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .ui{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+  .ui .d{color:var(--muted);font-size:12px}
+  .tag{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(92,207,134,.15);color:var(--green);margin-left:6px}
+  .err{color:var(--red);font-size:13px;min-height:18px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="brand" id="brand">ARCHIVE</div>
+  <div id="view">Завантаження…</div>
+</div>
+<script>
+// Сторінка ядра: показується, коли жоден інтерфейс не увімкнено, або за
+// адресою /ui-select (аварійний вибір інтерфейсу). Сама нічого не знає
+// про Каталог, Арти тощо — лише вхід і вибір інтерфейсу.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const isSelect = location.pathname === '/ui-select';
+
+fetch('/api/branding').then(r => r.json()).then(b => { if (b && b.title) { $('brand').textContent = b.title; document.title = b.title; } }).catch(() => {});
+
+async function render() {
+  let st;
+  try { st = await fetch('/api/ui/state').then(r => r.json()); }
+  catch { $('view').innerHTML = '<p>Сервер не відповідає. Спробуй оновити сторінку.</p>'; return; }
+
+  if (!st.logged_in) {
+    $('view').innerHTML = `
+      <h1>${isSelect ? 'Вибір інтерфейсу' : 'Інтерфейс не встановлено'}</h1>
+      <p>${isSelect ? 'Увійди як адміністратор, щоб обрати інтерфейс.' :
+         'Архів працює, але жоден інтерфейс зараз не увімкнений. Увійди як адміністратор, щоб увімкнути стандартний або інший.'}</p>
+      <input id="em" type="email" placeholder="Email" autocomplete="username">
+      <input id="pw" type="password" placeholder="Пароль" autocomplete="current-password">
+      <div class="err" id="err"></div>
+      <button class="primary" id="go">Увійти</button>`;
+    const login = async () => {
+      $('err').textContent = '';
+      const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ email: $('em').value.trim(), password: $('pw').value }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.error) { $('err').textContent = d.error || 'Не вдалося увійти'; return; }
+      render();
+    };
+    $('go').onclick = login;
+    $('pw').onkeydown = e => { if (e.key === 'Enter') login(); };
+    return;
+  }
+
+  if (!st.is_admin) {
+    $('view').innerHTML = `<h1>Інтерфейс не встановлено</h1>
+      <p>Архів працює, але інтерфейс зараз вимкнений. Попроси адміністратора увімкнути його.</p>`;
+    return;
+  }
+
+  const apps = st.apps || [];
+  const std = apps.find(a => a.id === 'ui-standard');
+  $('view').innerHTML = `
+    <h1>${isSelect ? 'Вибір інтерфейсу' : 'Інтерфейс не встановлено'}</h1>
+    <p>${isSelect ? 'Обери, який інтерфейс показувати всім користувачам архіву.' :
+       'Жоден інтерфейс не увімкнений. Увімкни стандартний — або обери інший зі встановлених.'}</p>
+    ${apps.length ? apps.map(a => `
+      <div class="ui">
+        <div><b>${esc(a.name)}</b>${a.id === st.active ? '<span class="tag">активний</span>' : ''}
+          <div class="d">${esc(a.description)}${a.status !== 'enabled' ? ' · вимкнений' : ''}</div></div>
+        <button class="${a.id === 'ui-standard' && !st.active ? 'primary' : ''}" data-id="${esc(a.id)}"
+          ${a.id === st.active ? 'disabled' : ''}>${a.id === st.active ? 'Увімкнено' : (a.status === 'enabled' ? 'Обрати' : 'Увімкнути')}</button>
+      </div>`).join('') : '<p>Не знайдено жодного інтерфейсу. Онови архів до свіжої версії — стандартний інтерфейс іде разом з ним.</p>'}
+    <div class="row">
+      <button disabled title="Наступний етап: візуальний редактор, який збирає інтерфейс з блоків і зберігає його як доповнення">🛠 Конструктор інтерфейсу — скоро</button>
+      ${st.active ? '<button class="primary" onclick="location.href=\'/\'">Відкрити архів →</button>' : ''}
+    </div>
+    <div class="err" id="err"></div>`;
+  document.querySelectorAll('[data-id]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const r = await fetch('/api/ui/activate', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ id: b.dataset.id }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.error) { $('err').textContent = d.error || 'Не вдалося'; b.disabled = false; return; }
+    location.href = '/';
+  });
+}
+render();
+</script>
+</body>
+</html>

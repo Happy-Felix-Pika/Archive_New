@@ -50,3 +50,51 @@ def app_static(app_id, filename):
     if app_id not in manager.apps:
         return jsonify({"error": "Немає такого застосунку"}), 404
     return send_from_directory(os.path.join(APPS_DIR, app_id), filename)
+
+
+# ── Інтерфейси (застосунки type: "ui") ──────────────────────────────────
+
+@bp.route("/api/ui/state")
+def api_ui_state():
+    """Для сторінки «інтерфейсу немає» / вибору інтерфейсу: що встановлено й що активне."""
+    from flask import session
+    from core.db import get_db, q
+    uid = session.get("user_id")
+    is_admin = False
+    if uid:
+        try:
+            db = get_db()
+            u = q(db, "SELECT is_admin FROM users WHERE id=%s", (uid,))
+            db.close()
+            is_admin = bool(u and u.get("is_admin"))
+        except Exception:
+            pass
+    out = {"logged_in": bool(uid), "is_admin": is_admin, "active": manager.active_ui()}
+    if is_admin:
+        out["apps"] = [{"id": a, "name": manager.apps[a]["manifest"].get("name", a),
+                        "description": manager.apps[a]["manifest"].get("description", ""),
+                        "status": manager.apps[a]["status"]} for a in manager.ui_apps()]
+    return jsonify(out)
+
+
+@bp.route("/api/ui/activate", methods=["POST"])
+def api_ui_activate():
+    """Зробити інтерфейс активним (і увімкнути, якщо був вимкнений). Лише адмін."""
+    from flask import session, request as flask_request
+    from core.db import get_db, q
+    from core.config import load_config, save_config
+    uid = session.get("user_id")
+    db = get_db()
+    u = q(db, "SELECT is_admin FROM users WHERE id=%s", (uid,)) if uid else None
+    db.close()
+    if not (u and u.get("is_admin")):
+        return jsonify({"error": "Лише адміністратор"}), 403
+    aid = (flask_request.get_json(silent=True) or {}).get("id")
+    if aid not in manager.ui_apps():
+        return jsonify({"error": "Такого інтерфейсу немає"}), 404
+    if manager.apps[aid]["status"] != "enabled":
+        manager.set_enabled(aid, True)
+    cfg = load_config()
+    cfg.setdefault("ui", {})["active_app"] = aid
+    save_config(cfg)
+    return jsonify({"ok": True, "active": manager.active_ui()})

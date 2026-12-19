@@ -206,6 +206,12 @@ class AppManager:
 
         for aid in self._order(found, enabled):
             m = found[aid]
+            if m.get("type") == "ui":
+                # інтерфейс — лише файли для браузера: ні міграцій, ні backend
+                self.apps[aid] = {"manifest": m, "module": None, "status": "enabled", "error": None}
+                self._record(aid, m["version"], "enabled", None)
+                print(f"  ✓ Інтерфейс '{aid}' v{m['version']}")
+                continue
             try:
                 db = get_db()
                 try:
@@ -301,7 +307,41 @@ class AppManager:
         self._record(app_id, version, "enabled" if enabled else "disabled", None)
         if info:
             info["status"] = "enabled" if enabled else "disabled"
+        if info and info["manifest"].get("type") == "ui":
+            return True, "Застосовано одразу — онови сторінку."
         return True, "Застосовано. Зміна набуде чинності після перезапуску."
+
+    # ── інтерфейси (застосунки type: "ui") ───────────────────
+
+    def ui_apps(self) -> list:
+        """Усі встановлені інтерфейси, за назвою теки (так вони й вантажаться)."""
+        return [aid for aid in sorted(self.apps)
+                if self.apps[aid]["manifest"].get("type") == "ui"]
+
+    def active_ui(self) -> str | None:
+        """
+        Який інтерфейс показувати: обраний адміном, якщо він увімкнений;
+        інакше перший увімкнений; немає жодного — None (ядро покаже екран
+        «інтерфейсу немає» з кнопкою увімкнути стандартний).
+        """
+        enabled = [a for a in self.ui_apps() if self.apps[a]["status"] == "enabled"
+                   and os.path.isfile(self.ui_entry_path(a) or "")]
+        if not enabled:
+            return None
+        try:
+            from core.config import load_config
+            chosen = (load_config().get("ui") or {}).get("active_app")
+        except Exception:
+            chosen = None
+        return chosen if chosen in enabled else enabled[0]
+
+    def ui_entry_path(self, app_id) -> str | None:
+        a = self.apps.get(app_id)
+        if not a:
+            return None
+        entry = ((a["manifest"].get("ui") or {}).get("entry") or "index.html").lstrip("/")
+        path = os.path.normpath(os.path.join(APPS_DIR, app_id, entry))
+        return path if path.startswith(os.path.join(APPS_DIR, app_id)) else None
 
     # ── інтерфейс ────────────────────────────────────────────
 
@@ -357,8 +397,10 @@ class AppManager:
                 "author": m.get("author", ""),
                 "status": a["status"],
                 "error": a["error"],
+                "type": m.get("type") or "app",
                 "dependencies": m.get("dependencies") or {},
                 "dependents": self.dependents_of(aid),
+                "active_ui": m.get("type") == "ui" and self.active_ui() == aid,
             })
         return out
 
