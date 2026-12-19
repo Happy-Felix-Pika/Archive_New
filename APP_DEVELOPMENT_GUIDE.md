@@ -989,6 +989,18 @@ trash, modlog, users, apps, settings, access-keys, connected-archives.
 duplicates — pending-files, dup-pairs; sourcefind — source-review, sourcefind-panel;
 chat — chat, chat-unread; online — online-search, online-credentials;
 e621 / inkbunny — e621-archiver / inkbunny-archiver; telegram — telegram-account.
+Нові з ядра: buttons (кнопки / меню / випадний список), tags-manage, access-codes,
+password-requests, trash-orphans, version, mail-settings, access-rules; furry — pool-editor.
+
+**Дії для кнопок.** `UIRT.actions.<id> = {label, icon, roles, params:[поля], run(args, ctx)}` —
+те, що вміє кнопка (блоки «Кнопка» і «Кнопки / меню» показують список дій з параметрами).
+`run` повертає текст для сповіщення. Значення параметра `"?"` — спитати при натисканні.
+Застосунок додає свої дії в тому ж `ui/blocks.js`; вимкнений застосунок — його дій немає.
+Ядро: page.go, url.open, filter.set/reset, viewer.random, auth.logout/password, tag.create,
+trash.empty, jobs.cancelAll, notify.enable, ui.*, api.call, js.run; furry — archiver.run
+(усі режими), archiver.stop/clearlog, artists.autoAll, artists.merge; duplicates —
+pending.approveAll/rejectAll/rejectNear, dup.scanAll/autoResolve/clear; sourcefind — sourcefind.run.
+
 Старий блок `standard` (вбудована сторінка стандартного) лишився лише для сумісності
 й у палітрі не показується.
 
