@@ -13,22 +13,35 @@
   };
 
   // спільна картка «два файли поруч»
+  // повнорозмірна картинка (як у стандартному) — мініатюри на великому полі виходили мильні;
+  // відео — з плеєром. Клік — на весь екран, ← → перемикають між A і B.
+  const VID = /\.(mp4|webm|mov|m4v|mkv)$/i;
   function pairHtml(a, b, p) {
-    const side = (x, tag) => `<div style="flex:1;min-width:0">
+    const H = +p.thumb || 340, full = p.quality !== 'thumb';
+    const side = (x, tag, i) => {
+      const src = full && x.full ? x.full : (x.thumb || x.full);
+      const vid = x.full && VID.test(x.name || x.full || '');
+      const media = vid && x.full
+        ? `<video controls preload="metadata" src="${esc(x.full)}" style="max-width:100%;max-height:${H}px;display:block;margin:auto"></video>`
+        : src ? `<img loading="lazy" src="${esc(src)}" ${x.thumb && src !== x.thumb ? `data-fb="${esc(x.thumb)}"` : ''} alt="" style="max-width:100%;max-height:${H}px;object-fit:contain;display:block;margin:auto;cursor:zoom-in">` : '<span class="uirt-muted">немає прев’ю</span>';
+      return `<div style="flex:1;min-width:0">
       <div class="uirt-muted" style="font-size:.8em;margin-bottom:4px">${tag}</div>
-      <a class="uirt-tile" data-view="${esc(x.view || '')}" style="--fit:contain;aspect-ratio:auto;height:${+p.thumb || 220}px">
-        ${x.thumb ? `<img loading="lazy" src="${esc(x.thumb)}" alt="">` : ''}</a>
+      <div data-view="${i}" style="height:${H}px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.25);border-radius:calc(var(--u-radius)*.7);overflow:hidden">${media}</div>
       ${p.info ? `<div style="font-size:.82em;margin-top:4px;overflow-wrap:anywhere">${esc(x.name || '')}<br><span class="uirt-muted">${esc(x.meta || '')}</span></div>` : ''}
     </div>`;
-    return `<div style="display:flex;gap:12px">${side(a, a.tag)}${side(b, b.tag)}</div>`;
+    };
+    return `<div style="display:flex;gap:12px">${side(a, a.tag, 0)}${side(b, b.tag, 1)}</div>`;
   }
-  function bindViews(card) {
-    card.querySelectorAll('[data-view]').forEach(t => t.onclick = () => {
-      const v = t.dataset.view;
-      if (!v) return;
-      if (v.startsWith('g:')) RT.viewer.open([{ gallery: v.slice(2) }]);
-      else if (v.startsWith('u:')) RT.viewer.open([{ url: v.slice(2) }]);
-      else RT.viewer.open([{ path: v }]);
+  const viewItem = v => !v ? null : v.startsWith('g:') ? { gallery: v.slice(2) } : v.startsWith('u:') ? { url: v.slice(2) } : { path: v };
+  function bindViews(card, a, b) {
+    const items = [viewItem(a.view), viewItem(b.view)];
+    card.querySelectorAll('img[data-fb]').forEach(im => im.onerror = () => { im.onerror = null; im.src = im.dataset.fb; });
+    card.querySelectorAll('[data-view]').forEach(t => t.onclick = e => {
+      if (e.target.tagName === 'VIDEO') return;   // у відео — свій плеєр
+      const i = +t.dataset.view;
+      const list = items.filter(Boolean);
+      if (!items[i]) return;
+      RT.viewer.open(list, list.indexOf(items[i]));
     });
   }
   async function act(btn, fn) {
@@ -49,7 +62,8 @@
     label: 'Файли на перевірку', icon: '⏳', group: 'data',
     props: [
       { k: 'pageSize', label: 'Карток за раз', type: 'number', def: 20 },
-      { k: 'thumb', label: 'Висота мініатюр, px', type: 'number', def: 220 },
+      { k: 'thumb', label: 'Висота картинок, px', type: 'number', def: 340 },
+      { k: 'quality', label: 'Якість картинок', type: 'select', options: [['full', 'Повний розмір (чітко)'], ['thumb', 'Мініатюри (швидше)']], def: 'full' },
       { k: 'info', label: 'Назви й розміри файлів', type: 'bool', def: true },
       { k: 'btnApprove', label: 'Кнопка «Зберегти новий»', type: 'bool', def: true },
       { k: 'btnReplace', label: 'Кнопка «Замінити старий»', type: 'bool', def: true },
@@ -98,10 +112,10 @@
             ${p.btnReject ? '<button class="uirt-btn ghost" data-a="reject">✕ Відхилити (дублікат)</button>' : ''}</div>`;
         Promise.all(['new', 'matched'].map(w => RT.api(`/api/pending/${it.id}/preview/${w}`).catch(e => ({ error: e.message }))))
           .then(([n, m]) => {
-            c.querySelector('.pair').outerHTML = pairHtml(
-              { tag: 'Новий', thumb: n.thumb_url, view: n.url ? 'u:' + n.url : '', name: n.filename || it.filename, meta: n.error || kb(n.file_size) },
-              { tag: 'Уже в архіві', thumb: m.thumb_url, view: m.url ? 'u:' + m.url : '', name: m.filename || it.matched_filename, meta: m.error || ((m.folder ? m.folder + ' · ' : '') + kb(m.file_size)) }, p);
-            bindViews(c);
+            const A1 = { tag: 'Новий', thumb: n.thumb_url, full: n.url, view: n.url ? 'u:' + n.url : '', name: n.filename || it.filename, meta: n.error || kb(n.file_size) };
+            const B1 = { tag: 'Уже в архіві', thumb: m.thumb_url, full: m.url, view: m.url ? 'u:' + m.url : '', name: m.filename || it.matched_filename, meta: m.error || ((m.folder ? m.folder + ' · ' : '') + kb(m.file_size)) };
+            c.querySelector('.pair').outerHTML = pairHtml(A1, B1, p);
+            bindViews(c, A1, B1);
           });
         c.querySelectorAll('[data-a]').forEach(b => b.onclick = () => act(b, () =>
           RT.api(`/api/pending/${it.id}/${b.dataset.a}`, { method: 'POST' }).catch(e => { if (/not found|404/.test(e.message)) return; throw e; }))
@@ -135,7 +149,8 @@
     label: 'Дублікати в архіві', icon: '🔍', group: 'data',
     props: [
       { k: 'pageSize', label: 'Пар за раз', type: 'number', def: 20 },
-      { k: 'thumb', label: 'Висота мініатюр, px', type: 'number', def: 220 },
+      { k: 'thumb', label: 'Висота картинок, px', type: 'number', def: 340 },
+      { k: 'quality', label: 'Якість картинок', type: 'select', options: [['full', 'Повний розмір (чітко)'], ['thumb', 'Мініатюри (швидше)']], def: 'full' },
       { k: 'info', label: 'Назви, розміри, джерела', type: 'bool', def: true },
       { k: 'btnKeep', label: 'Кнопки «Лишити A / Лишити B»', type: 'bool', def: true },
       { k: 'btnDismiss', label: 'Кнопка «Не дублікат»', type: 'bool', def: true },
@@ -168,12 +183,12 @@
           const c = document.createElement('div');
           c.className = 'uirt-card'; c.dataset.card = r.id;
           c.innerHTML = `<div style="font-size:.9em;margin-bottom:8px">${r.artist_name ? `<b>@${esc(r.artist_name)}</b> · ` : ''}<span class="uirt-muted">відмінність ${esc(r.hamming_distance)}</span></div>` +
-            pairHtml({ tag: 'A', thumb: '/api/gallery/thumb/' + r.download_id_a, view: 'g:' + r.download_id_a, name: r.filename_a, meta: meta(r, 'a') },
-                     { tag: 'B', thumb: '/api/gallery/thumb/' + r.download_id_b, view: 'g:' + r.download_id_b, name: r.filename_b, meta: meta(r, 'b') }, p) +
+            pairHtml(r._A = { tag: 'A', thumb: '/api/gallery/thumb/' + r.download_id_a, full: '/api/gallery/stream/' + r.download_id_a, view: 'g:' + r.download_id_a, name: r.filename_a, meta: meta(r, 'a') },
+                     r._B = { tag: 'B', thumb: '/api/gallery/thumb/' + r.download_id_b, full: '/api/gallery/stream/' + r.download_id_b, view: 'g:' + r.download_id_b, name: r.filename_b, meta: meta(r, 'b') }, p) +
             `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
               ${p.btnKeep ? '<button class="uirt-btn" data-a="delete_b">Лишити A</button><button class="uirt-btn" data-a="delete_a">Лишити B</button>' : ''}
               ${p.btnDismiss ? '<button class="uirt-btn ghost" data-a="dismiss">Не дублікат</button>' : ''}</div>`;
-          bindViews(c);
+          bindViews(c, r._A, r._B);
           c.querySelectorAll('[data-a]').forEach(b => b.onclick = () => act(b, async () => {
             const res = await RT.api(`/api/duplicate-scan/${r.id}/resolve`, { method: 'POST', body: { action: b.dataset.a } });
             // файл пішов у кошик — разом з ним зникають і інші пари з ним
