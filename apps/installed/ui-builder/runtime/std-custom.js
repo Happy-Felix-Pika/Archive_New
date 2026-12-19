@@ -146,12 +146,39 @@
     if (b) document.querySelectorAll('[data-brand]').forEach(e => { if (e.textContent !== b) e.textContent = b; });
   }
 
+  // свої кнопки в шапці стандартного (std.topbar) — ліворуч після назви або праворуч
+  function applyTopbar() {
+    const RT = W.UIRT, bar = document.querySelector('.topbar');
+    if (!RT || !bar) return;
+    const items = ((L.std && L.std.topbar) || []).filter(it => role === 'admin' || RT.canSee(it, role));
+    const sig = JSON.stringify(items) + role;
+    let lw = bar.querySelector('#std-tb-left'), rw2 = bar.querySelector('#std-tb-right');
+    if (lw && lw.dataset.sig === sig) return;
+    if (!lw) {
+      lw = document.createElement('div'); lw.id = 'std-tb-left'; lw.style.cssText = 'display:flex;gap:6px;align-items:center;margin-left:12px;flex-wrap:wrap';
+      const t = bar.querySelector('#topbar-title'); t ? t.after(lw) : bar.prepend(lw);
+      rw2 = document.createElement('div'); rw2.id = 'std-tb-right'; rw2.style.cssText = 'display:flex;gap:6px;align-items:center';
+      const r = bar.querySelector('.topbar-right'); r ? r.prepend(rw2) : bar.appendChild(rw2);
+    }
+    lw.dataset.sig = sig;
+    const ctx = RT.makeCtx({ user: W.__stdMe || {}, role, pages: L.pages || [], page: {}, layout: L,
+      go: id => { const it = document.querySelector(`.nav-item[data-page="cp-${id}"], .nav-item[data-page="${id}"]`); if (it) it.click(); } });
+    const cls = s => s === 'primary' ? 'btn btn-primary' : s === 'danger' ? 'btn btn-danger' : 'btn btn-ghost';
+    const html = side => items.map((it, i) => (it.side || 'right') === side
+      ? `<button class="${cls(it.style)}" data-stb="${i}" style="${role === 'admin' && !RT.canSee(it, 'user') ? 'opacity:.5' : ''}">${esc(it.label)}${RT.badgeHtml(it.badge)}</button>` : '').join('');
+    lw.innerHTML = html('left');
+    rw2.innerHTML = html('right');
+    bar.querySelectorAll('[data-stb]').forEach(b => b.onclick = () => { const it = items[+b.dataset.stb]; RT.runAction(it.act, ctx, b, it.confirm); });
+    RT.paintBadges && RT.paintBadges();
+  }
+
   function applyAll() {
     if (!L) return;
     document.body.classList.remove('std-role-user', 'std-role-moderator', 'std-role-admin');
     if (role) document.body.classList.add('std-role-' + role);
     applyMenu();
     applyRules();
+    applyTopbar();
   }
 
   W.STD_APPLY = function (layout) {
