@@ -37,6 +37,10 @@
           B('header', 12, {}, { card: true }),
           B('catalog', 12),
         ] },
+        { id: 'moderation', title: 'На перевірку', icon: '🛡', roles: ['moderator', 'admin'], blocks: [
+          B('header', 12, {}, { card: true }),
+          B('standard', 12, { page: 'pending' }),
+        ] },
         { id: 'stats', title: 'Статистика', icon: '📊', blocks: [
           B('header', 12, {}, { card: true }),
           B('heading', 12, { text: 'Що в архіві' }),

@@ -717,3 +717,7 @@ span.reg-code[onclick]{cursor:pointer}
 .dup-busy .review-header-actions button{cursor:wait}
 .gallery-info-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
 .gallery-info-also{font-size:11px;color:var(--muted)}
+
+/* вбудовано в інший інтерфейс (?embed=<сторінка>) */
+body.ui-embed .sidebar, body.ui-embed .sidebar-backdrop, body.ui-embed .topbar { display: none !important; }
+body.ui-embed .main { margin-left: 0 !important; width: 100% !important; }

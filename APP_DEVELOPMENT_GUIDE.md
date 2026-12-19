@@ -961,5 +961,11 @@ API (лише адмін): `GET /api/apps/ui-builder/list`, `GET .../load/<id>`,
 `POST .../save {id?, new, name, description, layout, activate}`,
 `POST .../activate/<id>`, `POST .../delete/<id>`.
 
+Блоки рушія: header, menu, spacer, search, feed, artists, pools, tags, stats, catalog,
+upload, standard, heading, text, button, image, user, html. Блок `standard` вбудовує
+будь-яку сторінку стандартного інтерфейсу (на перевірку, дублікати, чат, онлайн,
+журнал, кошик, конфіг, сторінки застосунків) через `/ui/ui-standard?embed=<сторінка>` —
+без бічного меню й шапки. Стандартний для цього має бути увімкнений.
+
 `/ui/<id>` відкриває будь-який увімкнений інтерфейс, не роблячи його активним
 (напр. стандартний з налаштуваннями, поки активний свій).
