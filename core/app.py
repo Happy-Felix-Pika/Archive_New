@@ -51,6 +51,7 @@ _PUBLIC_PATHS = {
     "/api/auth/reset",
     "/api/auth/reset/check",
     "/api/ui/state",
+    "/api/ui/blocks",
 }
 
 # Порядок не має значення — кожен blueprint самодостатній.

@@ -16,6 +16,7 @@
   ],
   "backend": "backend",
   "table_prefix": "furry_",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [
     {
       "id": "artists",

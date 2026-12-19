@@ -79,6 +79,26 @@ def api_ui_state():
     return jsonify(out)
 
 
+@bp.route("/api/ui/blocks")
+def api_ui_blocks():
+    """Блоки конструктора від увімкнених застосунків (manifest: "ui_blocks")."""
+    apps, scripts = [], []
+    for aid in sorted(manager.apps):
+        a = manager.apps[aid]
+        if a["status"] != "enabled":
+            continue
+        apps.append(aid)
+        for rel in a["manifest"].get("ui_blocks") or []:
+            path = os.path.join(manager.app_dir(aid), rel)
+            try:
+                v = int(os.path.getmtime(path))
+            except OSError:
+                continue
+            scripts.append({"app": aid, "name": a["manifest"].get("name", aid),
+                            "url": f"/apps/{aid}/{rel}?v={v}"})
+    return jsonify({"apps": apps, "scripts": scripts})
+
+
 @bp.route("/api/ui/activate", methods=["POST"])
 def api_ui_activate():
     """Зробити інтерфейс активним (і увімкнути, якщо був вимкнений). Лише адмін."""

@@ -10,6 +10,7 @@
   "permissions": ["database", "storage", "files", "jobs"],
   "backend": "backend",
   "table_prefix": "srcfind_",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [
     {"id": "main", "label": {"uk": "Пошук джерел", "ru": "Поиск источников", "en": "Find sources"},
      "icon": "🔎", "order": 55, "admin_only": true, "roles": ["admin", "moderator"]}

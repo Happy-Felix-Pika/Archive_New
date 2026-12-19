@@ -16,6 +16,7 @@
   ],
   "backend": "backend",
   "table_prefix": "duplicate",
+  "ui_blocks": ["ui/blocks.js"],
   "menu": [
     {
       "id": "pending",

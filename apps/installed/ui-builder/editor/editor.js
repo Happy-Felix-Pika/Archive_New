@@ -39,7 +39,8 @@
         ] },
         { id: 'moderation', title: 'На перевірку', icon: '🛡', roles: ['moderator', 'admin'], blocks: [
           B('header', 12, {}, { card: true }),
-          B('standard', 12, { page: 'pending' }),
+          B('pending-files', 12),
+          B('dup-pairs', 12),
         ] },
         { id: 'stats', title: 'Статистика', icon: '📊', blocks: [
           B('header', 12, {}, { card: true }),
@@ -200,10 +201,16 @@
     $$('.uib-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === E.tab));
     const L = $('#uib-left');
     if (E.tab === 'blocks') {
-      L.innerHTML = GROUPS.map(([g, title]) => `<div class="uib-grp">${title}</div><div class="uib-pal">` +
-        Object.entries(RT.blocks).filter(([, d]) => (d.group || 'elem') === g)
-          .map(([k, d]) => `<div draggable="true" data-new="${esc(k)}" title="Перетягни на полотно або клікни"><i>${esc(d.icon || '▫')}</i>${esc(d.label || k)}</div>`).join('') +
-        '</div>').join('') +
+      const item = ([k, d]) => `<div draggable="true" data-new="${esc(k)}" title="${d.appName ? 'Від застосунку «' + esc(d.appName) + '». ' : ''}Перетягни на полотно або клікни"><i>${esc(d.icon || '▫')}</i>${esc(d.label || k)}</div>`;
+      const all = Object.entries(RT.blocks).filter(([, d]) => !d.hidden);
+      const core = GROUPS.map(([g, title]) => {
+        const xs = all.filter(([, d]) => !d.app && (d.group || 'elem') === g);
+        return xs.length ? `<div class="uib-grp">${title}</div><div class="uib-pal">${xs.map(item).join('')}</div>` : '';
+      }).join('');
+      const byApp = {};
+      all.filter(([, d]) => d.app).forEach(e => (byApp[e[1].appName || e[1].app] = byApp[e[1].appName || e[1].app] || []).push(e));
+      L.innerHTML = core + Object.entries(byApp).map(([name, xs]) =>
+        `<div class="uib-grp">🧩 ${esc(name)}</div><div class="uib-pal">${xs.map(item).join('')}</div>`).join('') +
         `<div class="uib-hint">Перетягни блок на полотно (або клікни — додасться після виділеного). Блок можна перетягувати по сторінці,
         ширина — з 12 колонок: кілька вузьких блоків стають у ряд. На телефоні все стає в одну колонку.</div>`;
       $$('[data-new]', L).forEach(d => {
@@ -677,6 +684,7 @@
       return;
     }
     E.me = me;
+    await RT.loadAppBlocks();
     shell();
     const qs = new URLSearchParams(location.search);
     const id = qs.get('id'), tplId = qs.get('template');
