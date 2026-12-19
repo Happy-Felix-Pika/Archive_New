@@ -117,6 +117,8 @@
 .uirt-crumbs a{cursor:pointer;text-decoration:none}
 .uirt-err{color:#ff6b6b;font-size:.9em}
 .uirt-viewer{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;color:#fff;font-family:var(--u-font)}
+.uirt-viewer .stage{position:relative;z-index:1}
+.uirt-viewer .bar,.uirt-viewer .nav,.uirt-viewer .x{z-index:2}
 .uirt-viewer .media{max-width:96vw;max-height:88vh;object-fit:contain}
 .uirt-viewer .bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:12px;align-items:center;padding:10px 16px;background:linear-gradient(transparent,rgba(0,0,0,.8));flex-wrap:wrap}
 .uirt-viewer .bar a{color:#fff}
@@ -151,7 +153,8 @@
       this.hooks = hooks;
       const v = document.createElement('div');
       v.className = 'uirt-viewer';
-      v.innerHTML = `<button class="x" title="Закрити">×</button><button class="nav prev">‹</button>
+      v.innerHTML = `<div class="bdv" style="position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(30px) brightness(.35) saturate(1.1);opacity:0;transition:opacity .35s;pointer-events:none"></div>
+        <button class="x" title="Закрити">×</button><button class="nav prev">‹</button>
         <div class="stage"></div><button class="nav next">›</button><div class="bar"></div>`;
       document.body.appendChild(v);
       this.el = v; this.items = items; this.idx = idx;
@@ -182,6 +185,8 @@
         try { m = await RT.api(RT.galUrl(it, 'meta')); } catch (e) { /* без опису */ }
         if (this.items[this.idx] !== it) return;
         const src = RT.galUrl(it, 'stream');
+        const bdv = v.querySelector('.bdv'), bsrc = m.is_video ? RT.galUrl(it, 'thumb') : src;
+        if (bdv) { bdv.style.opacity = '0'; const bi = new Image(); bi.onload = () => { bdv.style.backgroundImage = `url("${bsrc}")`; bdv.style.opacity = '1'; }; bi.src = bsrc; }
         stage.innerHTML = m.is_video ? `<video class="media" src="${src}" controls autoplay loop></video>`
           : `<img class="media" src="${src}" alt="">`;
         const self = this, ctx0 = RT.ctx || {};
@@ -219,6 +224,7 @@
 
   // Інформація про роботу (переглядач і стрічка «по одній»): ★, автор, пули,
   // теги, дії. h — що робити на кліки: {counter, refresh, artist, pool, tag, deleted}
+  const TAG_CAT = { character: ['Персонажі', '#a78bfa'], species: ['Види', '#34d399'], general: ['Загальні', '#60a5fa'], other: ['Інше', '#94a3b8'] };
   RT.galInfo = function (bar, it, m, src, h) {
         const links = (m.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label || l.site)}</a>`);
         if (!links.length && m.post_url) links.push(`<a href="${esc(m.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>`);
@@ -232,16 +238,30 @@
             ${local ? `<b data-v="fav" style="cursor:pointer;font-size:1.3em" title="Улюблене">${m.is_favorite ? '★' : '☆'}</b>` : ''}
             ${m.artist ? `<a data-v="artist" style="cursor:pointer;color:#fff;text-decoration:underline" title="Усі роботи автора">${esc(m.artist)}</a>` : ''}
             ${local && m.artist_id && RT.hasApp('furry') ? `<b data-v="afav" style="cursor:pointer" title="Улюблений автор">${m.artist_fav ? '💜' : '🤍'}</b>` : ''}
-            ${pools.map(pl => `<a data-pool="${esc(pl.name || pl)}" style="cursor:pointer;color:#fff">📖 ${esc(pl.name || pl)}${(pl.order || pl.page) ? ' · стор. ' + (pl.order || pl.page) + (pl.total ? ' з ' + pl.total : '') : ''}</a>`).join(' ')}
             <span style="opacity:.6;font-size:.85em">${esc(m.filename || '')}${m.width ? ` · ${m.width}×${m.height}` : ''}</span>
             <span style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${links.join(' ')}
               ${local ? '<a data-v="share" style="cursor:pointer" title="Публічне посилання">🔗 поділитися</a>' : ''}
               ${local && mod ? '<a data-v="edit" style="cursor:pointer">✎ правити</a><a data-v="del" style="cursor:pointer;color:#ff8080">🗑 видалити</a>' : ''}
               <a href="${src}" download>⬇ завантажити</a></span></div>
-          ${tags.length || local ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;max-height:80px;overflow:auto">
-            ${tags.map(t => `<span class="uirt-chip" data-tag="${t.id}" data-tn="${esc(t.name)}" style="background:#fff2;color:#fff;font-size:.78em">${esc(t.name)}${local && mod ? ` <b data-rm="${t.id}" style="cursor:pointer;opacity:.7">×</b>` : ''}</span>`).join('')}
+          ${pools.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${pools.map(pl => {
+            const o = pl.order || pl.page, tt = pl.total;
+            return `<div data-pool="${esc(pl.name || pl)}" title="Відкрити весь пул (P)" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px 12px;min-width:220px">
+              <span>${pl.linked ? '🔗' : '📖'}</span><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px">${esc(pl.name || pl)}</b>
+              <div style="flex:1;height:4px;background:rgba(255,255,255,.15);border-radius:2px;min-width:50px"><div style="height:100%;border-radius:2px;background:var(--u-accent);width:${tt ? Math.min(100, Math.round(((o || 1) / tt) * 100)) : 0}%"></div></div>
+              <span style="font-size:.8em;opacity:.75;white-space:nowrap">стор. ${o || '?'}${tt && (o || 0) <= tt ? ' з ' + tt : ''}</span></div>`;
+          }).join('')}</div>` : ''}
+          ${tags.length || local ? `<div data-v="tgl" style="cursor:pointer;font-size:.85em;opacity:.8;user-select:none">🏷 ${tags.length} тегів <span>${RT._tagsOpen ? '▴' : '▾'}</span></div>
+            <div data-v="tags" style="display:${RT._tagsOpen ? 'flex' : 'none'};flex-direction:column;gap:8px;max-height:34vh;overflow:auto">
+            ${['character', 'species', 'general', 'other'].map(cat => {
+              const xs = tags.filter(t => (TAG_CAT[t.category] ? t.category : 'other') === cat);
+              return xs.length ? `<div style="text-align:center"><div style="font-size:.68em;letter-spacing:.08em;text-transform:uppercase;color:${TAG_CAT[cat][1]};margin-bottom:4px">${TAG_CAT[cat][0]}</div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${xs.map(t => `<span class="uirt-chip" data-tag="${t.id}" data-tn="${esc(t.name)}" style="background:rgba(255,255,255,.1);color:#fff;font-size:.78em;border:1px solid ${TAG_CAT[cat][1]}55">${esc(t.name)}${local && mod ? ` <b data-rm="${t.id}" style="cursor:pointer;opacity:.7">×</b>` : ''}</span>`).join('')}</div></div>` : '';
+            }).join('')}
+            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center">
             ${sugg.map(sg => `<span class="uirt-chip" style="background:#fff1;color:#fffa;font-size:.78em;border:1px dashed #fff5">${sg.action === 'remove' ? '−' : '+'} ${esc(sg.tag_name)} (чекає)</span>`).join('')}
-            ${local ? `<form data-v="addtag" style="display:inline-flex;gap:4px"><input class="uirt-input" placeholder="${mod ? '+ тег' : '+ запропонувати тег'}" style="width:150px;padding:3px 8px;font-size:.8em;background:#0006;color:#fff;border-color:#fff3"></form>` : ''}</div>` : ''}`;
+            ${local ? `<form data-v="addtag" style="display:inline-flex;gap:4px"><input class="uirt-input" placeholder="${mod ? '+ тег' : '+ запропонувати тег'}" style="width:150px;padding:3px 8px;font-size:.8em;background:#0006;color:#fff;border-color:#fff3"></form>` : ''}</div></div>` : ''}`;
+        const tgl = bar.querySelector('[data-v="tgl"]');
+        if (tgl) tgl.onclick = () => { RT._tagsOpen = !RT._tagsOpen; bar.querySelector('[data-v="tags"]').style.display = RT._tagsOpen ? 'flex' : 'none'; tgl.querySelector('span').textContent = RT._tagsOpen ? '▴' : '▾'; };
         const on = (k, fn) => { const x = bar.querySelector(`[data-v="${k}"]`); if (x) x.onclick = fn; };
         const refresh = h.refresh;
         on('fav', async () => { try { const r = await RT.api('/api/download/' + it.gallery + '/favorite', { method: 'POST' }); bar.querySelector('[data-v="fav"]').textContent = r.is_favorite ? '★' : '☆'; } catch (e) { RT.toast(e.message, true); } });
@@ -571,6 +591,59 @@
       if (!p.src) { el.innerHTML = '<div class="uirt-muted">Вкажи адресу картинки</div>'; return; }
       const img = `<img src="${esc(p.src)}" alt="" style="width:100%;display:block;border-radius:var(--u-radius);${+p.height ? `height:${+p.height}px;object-fit:${esc(p.fit)}` : ''}">`;
       el.innerHTML = p.link ? `<a href="${esc(p.link)}">${img}</a>` : img;
+    },
+  };
+
+  // Вкладки: кожна показує блоки іншої сторінки (сховай її з меню). Лічильник
+  // біля назви — скільки чекає (як «Файли / Дублікати / Теги / Джерела»).
+  const TAB_COUNT = {
+    pending: async () => ((await RT.api('/api/pending?limit=1')) || {}).total || 0,
+    dups: async () => { const r = await RT.api('/api/duplicate-scan'); return (Array.isArray(r) ? r : (r.items || [])).length; },
+    tagsugg: async () => ((await RT.api('/api/tag-suggestions')).items || []).length,
+    sources: async () => (await RT.api('/api/apps/sourcefind/review')).length,
+    chat: async () => ((await RT.api('/api/chat/unread-count')) || {}).count || 0,
+  };
+  blocks.tabs = {
+    label: 'Вкладки', icon: '🗂', group: 'layout',
+    props: [
+      { k: 'items', label: 'Вкладки', type: 'items', fields: [
+        { k: 'label', label: 'Назва', type: 'text', def: 'Вкладка' },
+        { k: 'page', label: 'Що показати — сторінка з блоками (сховай її з меню)', type: 'page' },
+        { k: 'count', label: 'Лічильник біля назви', type: 'select', def: '', options: [['', '—'], ['pending', 'На перевірку: файли'],
+          ['dups', 'Дублікати в архіві'], ['tagsugg', 'Запропоновані теги'], ['sources', 'Джерела на підтвердження'], ['chat', 'Непрочитані в чаті']] },
+        { k: 'roles', label: 'Кому видно', type: 'roles' },
+      ], def: [] },
+      { k: 'look', label: 'Вигляд', type: 'select', options: [['pills', 'Кнопки'], ['line', 'Підкреслення']], def: 'line' },
+    ],
+    render(el, p, ctx) {
+      const tabs = (p.items || []).filter(t => RT.canSee(t, ctx.role));
+      if (!tabs.length) { el.innerHTML = ctx.editing ? '<span class="uirt-muted">Додай вкладки в налаштуваннях: кожна показує блоки іншої сторінки</span>' : ''; return; }
+      RT.state.tabs = RT.state.tabs || {};
+      let cur = Math.min(RT.state.tabs[el.dataset.bid] || 0, tabs.length - 1);
+      const line = p.look !== 'pills';
+      el.innerHTML = `<div class="tb" style="display:flex;gap:${line ? 0 : 6}px;flex-wrap:wrap;margin-bottom:14px;${line ? 'border-bottom:1px solid var(--u-border)' : ''}"></div><div class="tc uirt-page" style="padding:0"></div>`;
+      const tb = el.querySelector('.tb'), tc = el.querySelector('.tc');
+      const draw = () => {
+        tb.innerHTML = tabs.map((t, i) => `<button data-i="${i}" style="font:inherit;cursor:pointer;display:flex;gap:6px;align-items:center;${line
+          ? `background:none;border:0;border-bottom:2px solid ${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? 'var(--u-text)' : 'var(--u-muted)'};padding:10px 16px;margin-bottom:-1px`
+          : `border:1px solid var(--u-border);border-radius:calc(var(--u-radius)*.7);padding:7px 14px;background:${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? '#fff' : 'var(--u-text)'}`}">${esc(t.label)}<span class="n" data-n="${i}"></span></button>`).join('');
+        tb.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { cur = +b.dataset.i; RT.state.tabs[el.dataset.bid] = cur; draw(); });
+        tabs.forEach((t, i) => {
+          if (!t.count || !TAB_COUNT[t.count]) return;
+          TAB_COUNT[t.count]().then(n => {
+            const s = tb.querySelector(`[data-n="${i}"]`);
+            if (s && n) s.innerHTML = `<span style="background:${i === cur && !line ? '#fff3' : 'var(--u-accent)'};color:#fff;border-radius:99px;padding:0 7px;font-size:.78em">${n}</span>`;
+          }).catch(() => {});
+        });
+        // вміст — блоки вибраної сторінки
+        tc.querySelectorAll('.uirt-block').forEach(b => { if (b._cleanup) try { b._cleanup(); } catch (e) { /* */ } });
+        tc.innerHTML = '';
+        const pg = (ctx.layout && ctx.layout.pages || []).find(x => x.id === tabs[cur].page);
+        if (!pg) { tc.innerHTML = '<div class="uirt-block uirt-muted" style="grid-column:1/-1">Обери сторінку для цієї вкладки</div>'; return; }
+        if (pg.blocks.some(b => b.type === 'tabs' && (b.props.items || []).some(x => x.page === pg.id))) return;   // без нескінченного вкладення
+        pg.blocks.filter(b => RT.canSee(b, ctx.role)).forEach(b => { const d = document.createElement('div'); tc.appendChild(d); RT.renderBlock(d, b, ctx); });
+      };
+      draw();
     },
   };
 
@@ -946,8 +1019,10 @@
         if (!items.length) return;
         oneIdx = ((i % items.length) + items.length) % items.length;
         const it = items[oneIdx], H = Math.max(30, Math.min(95, +p.height || 70));
-        one.innerHTML = `<div style="position:relative;background:#000;border-radius:var(--u-radius);overflow:hidden;color:#fff">
-          <div class="st1" style="height:${H}vh;display:flex;align-items:center;justify-content:center;position:relative"><span class="uirt-muted">Завантаження…</span></div>
+        one.innerHTML = `<div style="position:relative;background:#07080b;border-radius:16px;overflow:hidden;color:#fff;isolation:isolate">
+          <div class="bd1" style="position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(28px) brightness(.45) saturate(1.1);opacity:0;transition:opacity .35s;z-index:-1;pointer-events:none"></div>
+          <div style="position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.5);padding:2px 10px;border-radius:99px;font-size:.8em;z-index:2">${oneIdx + 1} / ${items.length.toLocaleString('uk-UA')}${S.pool ? ' · 📖 ' + esc(S.pool) : ''}</div>
+          <div class="st1" style="height:${H}vh;display:flex;align-items:center;justify-content:center;position:relative;padding:14px"><span class="uirt-muted">Завантаження…</span></div>
           <button class="nav" data-d="-1" style="position:absolute;left:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">‹</button>
           <button class="nav" data-d="1" style="position:absolute;right:8px;top:calc(${H / 2}vh - 40px);background:rgba(255,255,255,.12);border:0;color:#fff;font-size:28px;width:48px;height:80px;border-radius:10px;cursor:pointer">›</button>
           <div class="bar1" style="padding:10px 14px;display:flex;gap:6px"></div></div>`;
@@ -966,11 +1041,20 @@
           : m.file_ext === 'swf' ? `<div>🕹 Flash — <a href="${src}" download style="color:#fff">завантажити</a></div>`
           : `<img src="${src}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in">`;
         const img = stage.querySelector('img');
-        if (img) img.onclick = () => RT.viewer.open(items, oneIdx, feedHooks);
+        if (img) {
+          img.style.borderRadius = '8px';
+          img.style.boxShadow = '0 10px 40px rgba(0,0,0,.5)';
+          img.onclick = () => RT.viewer.open(items, oneIdx, feedHooks);
+        }
+        const bd = one.querySelector('.bd1');
+        const bdSrc = m.is_video ? RT.galUrl(it, 'thumb') : src;
+        const bi = new Image();
+        bi.onload = () => { bd.style.backgroundImage = `url("${bdSrc}")`; bd.style.opacity = '1'; };
+        bi.src = bdSrc;
         const vid = stage.querySelector('video');
         if (vid) { try { vid.volume = +(localStorage.getItem('gal_vol') ?? 1); vid.muted = localStorage.getItem('gal_muted') === 'true'; } catch (e) { /* */ } vid.onvolumechange = () => { try { localStorage.setItem('gal_vol', vid.volume); localStorage.setItem('gal_muted', vid.muted); } catch (e) { /* */ } }; }
         RT.galInfo(info, it, m, src, {
-          counter: `${oneIdx + 1} / ${items.length.toLocaleString('uk-UA')}${S.pool ? ' · 📖 ' + esc(S.pool) : ''}`,
+          counter: '',
           refresh: () => showOne(oneIdx),
           ...feedHooks,
           deleted: () => { items.splice(oneIdx, 1); if (items.length) showOne(oneIdx); else one.innerHTML = ''; },
