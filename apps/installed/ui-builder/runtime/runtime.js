@@ -822,20 +822,24 @@
         { k: 'roles', label: 'Кому видно', type: 'roles' },
       ], def: [] },
       { k: 'look', label: 'Вигляд', type: 'select', options: [['pills', 'Кнопки'], ['line', 'Підкреслення']], def: 'line' },
+      { k: 'collapse', label: 'Можна закрити: ще клік по відкритій вкладці — ховає її', type: 'bool', def: false },
+      { k: 'startClosed', label: 'Спочатку всі закриті (з «можна закрити»)', type: 'bool', def: false },
     ],
     render(el, p, ctx) {
       const tabs = (p.items || []).filter(t => RT.canSee(t, ctx.role));
       if (!tabs.length) { el.innerHTML = ctx.editing ? '<span class="uirt-muted">Додай вкладки в налаштуваннях: кожна показує блоки іншої сторінки</span>' : ''; return; }
       RT.state.tabs = RT.state.tabs || {};
-      let cur = Math.min(RT.state.tabs[el.dataset.bid] || 0, tabs.length - 1);
+      const saved = RT.state.tabs[el.dataset.bid];
+      let cur = saved === -1 && p.collapse ? -1 : saved === undefined && p.collapse && p.startClosed ? -1 : Math.min(saved > 0 ? saved : 0, tabs.length - 1);
       const line = p.look !== 'pills';
-      el.innerHTML = `<div class="tb" style="display:flex;gap:${line ? 0 : 6}px;flex-wrap:wrap;margin-bottom:14px;${line ? 'border-bottom:1px solid var(--u-border)' : ''}"></div><div class="tc uirt-page" style="padding:0"></div>`;
+      el.innerHTML = `<div class="tb" style="display:flex;gap:${line ? 0 : 6}px;flex-wrap:wrap;${line ? 'border-bottom:1px solid var(--u-border)' : ''}"></div><div class="tc uirt-page" style="padding:0"></div>`;
       const tb = el.querySelector('.tb'), tc = el.querySelector('.tc');
       const draw = () => {
         tb.innerHTML = tabs.map((t, i) => `<button data-i="${i}" style="font:inherit;cursor:pointer;display:flex;gap:6px;align-items:center;${line
           ? `background:none;border:0;border-bottom:2px solid ${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? 'var(--u-text)' : 'var(--u-muted)'};padding:10px 16px;margin-bottom:-1px`
-          : `border:1px solid var(--u-border);border-radius:calc(var(--u-radius)*.7);padding:7px 14px;background:${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? '#fff' : 'var(--u-text)'}`}">${esc(t.label)}<span class="n" data-n="${i}"></span></button>`).join('');
-        tb.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { cur = +b.dataset.i; RT.state.tabs[el.dataset.bid] = cur; draw(); });
+          : `border:1px solid var(--u-border);border-radius:calc(var(--u-radius)*.7);padding:7px 14px;background:${i === cur ? 'var(--u-accent)' : 'transparent'};color:${i === cur ? '#fff' : 'var(--u-text)'}`}" ${p.collapse ? `title="${i === cur ? 'Клік — закрити' : 'Клік — відкрити'}"` : ''}>${esc(t.label)}${p.collapse ? `<span style="opacity:.6;font-size:.8em">${i === cur ? '▴' : '▾'}</span>` : ''}<span class="n" data-n="${i}"></span></button>`).join('');
+        tb.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const i = +b.dataset.i; cur = p.collapse && i === cur ? -1 : i; RT.state.tabs[el.dataset.bid] = cur; draw(); });
+        tc.style.marginTop = cur < 0 ? '0' : '14px';
         tabs.forEach((t, i) => {
           if (!t.count || !TAB_COUNT[t.count]) return;
           TAB_COUNT[t.count]().then(n => {
@@ -846,6 +850,7 @@
         // вміст — блоки вибраної сторінки
         tc.querySelectorAll('.uirt-block').forEach(b => { if (b._cleanup) try { b._cleanup(); } catch (e) { /* */ } });
         tc.innerHTML = '';
+        if (cur < 0) return;   // усі закриті
         const pg = (ctx.layout && ctx.layout.pages || []).find(x => x.id === tabs[cur].page);
         if (!pg) { tc.innerHTML = '<div class="uirt-block uirt-muted" style="grid-column:1/-1">Обери сторінку для цієї вкладки</div>'; return; }
         if (pg.blocks.some(b => b.type === 'tabs' && (b.props.items || []).some(x => x.page === pg.id))) return;   // без нескінченного вкладення
