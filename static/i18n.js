@@ -208,7 +208,7 @@ function _i18nStart() {
   if (_lang === 'uk') return;
   document.documentElement.lang = _lang;
   i18nTranslateTree(document.body);
-  if (_I18N_CYR.test(document.title)) document.title = tr(document.title);
+  if (_I18N_CYR.test(document.title)) { const t0 = tr(document.title); if (t0 !== document.title) document.title = t0; }
   new MutationObserver(muts => {
     for (const m of muts) {
       if (m.type === 'childList') m.addedNodes.forEach(i18nTranslateTree);
@@ -221,7 +221,9 @@ function _i18nStart() {
   });
   const titleEl = document.querySelector('title');
   if (titleEl) new MutationObserver(() => {
-    if (_I18N_CYR.test(document.title)) document.title = tr(document.title);
+    // лише якщо справді змінилось: інакше неперекладена назва (напр. своя сторінка)
+    // ставилась би знову й знову — і сторінка зависала
+    if (_I18N_CYR.test(document.title)) { const out = tr(document.title); if (out !== document.title) document.title = out; }
   }).observe(titleEl, { childList: true, characterData: true, subtree: true });
 
   // діалоги браузера не потрапляють у DOM — перекладаємо їхній текст тут

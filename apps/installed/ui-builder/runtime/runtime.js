@@ -17,7 +17,19 @@
 
   const esc = RT.esc = s => String(s ?? '').replace(/[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  RT.lang = (document.documentElement.lang || navigator.language || 'uk').slice(0, 2);
+  // мова — та сама, що в стандартному (localStorage 'lang'); переклад робить /static/i18n.js
+  RT.lang = (() => { try { return localStorage.getItem('lang') || 'uk'; } catch (e) { return 'uk'; } })();
+  RT.LANGS = { uk: 'Українська', en: 'English' };
+  RT.langs = () => Object.keys(RT.LANGS).filter(k => k === 'uk' || !window.I18N_BUNDLE || window.I18N_BUNDLE[k]);
+  RT.setLang = l => {
+    if (l === 'toggle') { const ls = RT.langs(); l = ls[(ls.indexOf(RT.lang) + 1) % ls.length]; }
+    if (!l || l === RT.lang) return;
+    try { localStorage.setItem('lang', l); } catch (e) { /* */ }
+    location.reload();   // автопереклад не вміє повертати текст назад — як у стандартному
+  };
+  RT.langSwitch = (cls = 'uirt-btn') => `<span class="uirt-lang" style="display:inline-flex;gap:4px">${RT.langs().map(l =>
+    `<button type="button" class="${cls} ${l === RT.lang ? '' : 'ghost'}" data-lang="${l}" data-no-i18n title="${esc(RT.LANGS[l] || l)}" style="padding:4px 10px">${l.toUpperCase()}</button>`).join('')}</span>`;
+  RT.bindLang = el => el.querySelectorAll('[data-lang]').forEach(b => b.onclick = e => { e.preventDefault(); RT.setLang(b.dataset.lang); });
   RT.T = v => (v && typeof v === 'object') ? (v[RT.lang] || v.uk || v.en || Object.values(v)[0] || '') : (v ?? '');
   const VIDEO = /\.(mp4|webm|mov|m4v|mkv|avi)$/i;
 
@@ -425,6 +437,9 @@
         const list = ids.map(id => ({ gallery: id }));
         RT.viewer.open(list, Math.floor(Math.random() * list.length));
       } },
+    'lang.set': { label: 'Змінити мову', icon: '🌐', group: 'Обліковий запис',
+      params: [{ k: 'lang', label: 'Мова', type: 'select', options: [['toggle', 'Наступна (перемикати)'], ['uk', 'Українська'], ['en', 'English']], def: 'toggle' }],
+      run: a => RT.setLang(a.lang || 'toggle') },
     'auth.logout': { label: 'Вийти', icon: '🚪', group: 'Обліковий запис', params: [], run: (a, ctx) => ctx.logout() },
     'auth.password': { label: 'Змінити свій пароль', icon: '🔑', group: 'Обліковий запис', params: [],
       async run() {
@@ -646,6 +661,7 @@
       { k: 'user', label: 'Ім’я користувача', type: 'bool', def: true },
       { k: 'logout', label: 'Кнопка «Вийти»', type: 'bool', def: true },
       { k: 'admin', label: 'Кнопка адміна ⚙ (стандартний інтерфейс)', type: 'bool', def: true },
+      { k: 'lang', label: 'Перемикач мови UK / EN', type: 'bool', def: false },
     ],
     async render(el, p, ctx) {
       const title = p.title || await RT.siteName();
@@ -654,7 +670,7 @@
       const ts = +p.titleSize ? `font-size:${+p.titleSize}px;` : '';
       const brand = `${p.logo ? `<img src="${esc(p.logo)}" alt="" style="height:${+p.logoH || 36}px">` : ''}<span class="t" ${p.titleLink ? 'data-home style="cursor:pointer;' + ts + '"' : `style="${ts}"`}>${esc(title)}</span>`;
       const nav = p.nav ? `<nav class="uirt-nav">${navLinks(ctx)}</nav>` : '';
-      const right = `${side('right')}${p.admin && ctx.role === 'admin' ? '<a class="uirt-btn ghost" href="/ui/ui-standard" title="Налаштування, застосунки, користувачі — у стандартному інтерфейсі">⚙</a>' : ''}
+      const right = `${side('right')}${p.lang ? RT.langSwitch('uirt-btn') : ''}${p.admin && ctx.role === 'admin' ? '<a class="uirt-btn ghost" href="/ui/ui-standard" title="Налаштування, застосунки, користувачі — у стандартному інтерфейсі">⚙</a>' : ''}
         ${p.user && ctx.user ? `<span class="uirt-muted">${esc(ctx.user.display_name || ctx.user.email)}</span>` : ''}
         ${p.logout && ctx.user ? '<button class="uirt-btn ghost" data-act="logout">Вийти</button>' : ''}`;
       const row = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
@@ -673,6 +689,7 @@
         if (t) t.style.marginRight = '0';
       }
       bindNav(el, ctx);
+      RT.bindLang(el);
       el.querySelectorAll('[data-hb]').forEach(b => b.onclick = () => { const it = own[+b.dataset.hb]; RT.runAction(it.act, ctx, b, it.confirm); });
       const home = el.querySelector('[data-home]');
       if (home) home.onclick = () => ctx.pages[0] && ctx.go(ctx.pages[0].id);
@@ -1662,6 +1679,20 @@
         });
       };
       load();
+    },
+  };
+
+  blocks.lang = {
+    label: 'Мова', icon: '🌐', group: 'elem',
+    desc: 'Перемикач мови інтерфейсу (той самий, що в стандартному)',
+    props: [{ k: 'look', label: 'Вигляд', type: 'select', options: [['buttons', 'Кнопки UK / EN'], ['select', 'Випадний список']], def: 'buttons' },
+      { k: 'label', label: 'Підпис перед (порожньо — без)', type: 'text', def: '' }],
+    render(el, p) {
+      const lab = p.label ? `<span class="uirt-muted" style="margin-right:6px">${esc(p.label)}</span>` : '';
+      if (p.look === 'select') {
+        el.innerHTML = `${lab}<select class="uirt-input" data-no-i18n style="width:auto">${RT.langs().map(l => `<option value="${l}" ${l === RT.lang ? 'selected' : ''}>${esc(RT.LANGS[l] || l)}</option>`).join('')}</select>`;
+        el.querySelector('select').onchange = e => RT.setLang(e.target.value);
+      } else { el.innerHTML = lab + RT.langSwitch(); RT.bindLang(el); }
     },
   };
 
@@ -2696,8 +2727,10 @@
           <input class="uirt-input" type="password" name="password" placeholder="Новий пароль (мінімум 8 символів)" required minlength="8" autocomplete="new-password">
           <input class="uirt-input" type="password" name="password2" placeholder="Ще раз" required minlength="8" autocomplete="new-password">
           <button class="uirt-btn">Зберегти пароль</button>` : ''}
-        <div class="uirt-err"></div><div class="uirt-ok" style="color:#3ccf8e;font-size:.9em"></div></form></div>`;
+        <div class="uirt-err"></div><div class="uirt-ok" style="color:#3ccf8e;font-size:.9em"></div>
+        <div style="display:flex;justify-content:center;margin-top:4px">${RT.langSwitch('uirt-btn')}</div></form></div>`;
       const f = root.querySelector('form');
+      RT.bindLang(f);
       f.querySelectorAll('[data-tab]').forEach(b => b.onclick = e => { e.preventDefault(); tab = b.dataset.tab; draw(); });
       f.onsubmit = async e => {
         e.preventDefault();
