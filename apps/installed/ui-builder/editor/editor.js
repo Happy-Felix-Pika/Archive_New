@@ -619,7 +619,8 @@
     const w = document.createElement('div');
     const d = RT.blocks[b.type] || {};
     w.className = 'uib-item' + (E.sel === b.id ? ' sel' : '') + (RT.canSee(b, E.viewRole) ? '' : ' hidden-role') + (E.mobile && b.hideMobile ? ' mob-hidden' : '');
-    w.style.gridColumn = `span ${Math.min(12, Math.max(1, +b.cols || 12))}`;
+    w.style.gridColumn = RT.gridColumn(b);
+    if (+b.maxw > 0) { w.style.maxWidth = b.maxw + 'px'; w.style.width = '100%'; w.style.justifySelf = b.place === 'center' ? 'center' : b.place === 'right' ? 'end' : 'start'; }
     // grid-row / grid-column-start зі «свого стилю» — на обгортку, щоб полотно
     // розкладалось так само, як готовий інтерфейс
     String(b.style || '').split(';').forEach(d => {

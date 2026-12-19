@@ -95,6 +95,11 @@
 .uirt-tile{position:relative;display:block;aspect-ratio:1;border-radius:calc(var(--u-radius)*.7);overflow:hidden;background:var(--u-border);cursor:pointer}
 .uirt-tile img{width:100%;height:100%;object-fit:var(--fit,cover);display:block;transition:transform .2s}
 .uirt-tile:hover img{transform:scale(1.04)}
+.uirt-inner-center{text-align:center}
+.uirt-inner-center>*{margin-left:auto;margin-right:auto}
+.uirt-inner-center .uirt-nav,.uirt-inner-center .uirt-chips,.uirt-inner-center .uirt-header,.uirt-inner-center .uirt-gin[data-flex],.uirt-inner-center [style*="display:flex"]{justify-content:center}
+.uirt-inner-center [style*="text-align:left"]{text-align:center!important}
+.uirt-inner-center .uirt-header .t{margin-right:0}
 .uirt-badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:99px;background:#ef4444;color:#fff;font-size:.72em;font-weight:700;line-height:18px;text-align:center;vertical-align:middle}
 .uirt-tile .nothumb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:2em;opacity:.5}
 .uirt-tile .cap{position:absolute;left:0;right:0;bottom:0;padding:4px 7px;font-size:.78em;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -313,6 +318,9 @@
   // ── поля, спільні для всіх блоків (конструктор показує їх першими) ───
   RT.commonProps = [
     { k: 'cols', label: 'Ширина (з 12)', type: 'range', min: 1, max: 12, def: 12 },
+    { k: 'place', label: 'Де стоїть', type: 'select', options: [['', 'Як іде (зліва направо)'], ['center', 'По центру екрана'], ['right', 'Праворуч']], def: '' },
+    { k: 'inner', label: 'Вміст усередині — по центру', type: 'bool' },
+    { k: 'maxw', label: 'Макс. ширина, px (0 — без обмеження)', type: 'number', def: 0 },
     { k: 'roles', label: 'Кому видно', type: 'roles' },
     { k: 'hideMobile', label: 'Ховати на телефоні', type: 'bool' },
     { k: 'card', label: 'Підкладка (картка)', type: 'bool' },
@@ -2383,12 +2391,19 @@
   };
 
   // Намалювати один блок у el (конструктор теж кличе це)
+  // де стоїть блок у сітці з 12 колонок: «по центру» — однаково місця зліва й справа
+  RT.gridColumn = b => {
+    const n = Math.min(12, Math.max(1, +b.cols || 12));
+    if (b.place === 'center' && n < 12) return `${Math.floor((12 - n) / 2) + 1} / span ${n}`;
+    if (b.place === 'right' && n < 12) return `${13 - n} / span ${n}`;
+    return `span ${n}`;
+  };
   RT.renderBlock = function (el, b, ctx) {
     if (el._cleanup) { try { el._cleanup(); } catch (e) { /* */ } el._cleanup = null; }
     const d = blocks[b.type];
     el.innerHTML = '';
-    el.className = 'uirt-block' + (b.card ? ' uirt-card' : '') + (b.hideMobile ? ' hide-m' : '') + (b.cls ? ' ' + b.cls : '');
-    el.style.cssText = `grid-column:span ${Math.min(12, Math.max(1, +b.cols || 12))};` + (b.style || '');
+    el.className = 'uirt-block' + (b.card ? ' uirt-card' : '') + (b.hideMobile ? ' hide-m' : '') + (b.inner ? ' uirt-inner-center' : '') + (b.cls ? ' ' + b.cls : '');
+    el.style.cssText = `grid-column:${RT.gridColumn(b)};` + (+b.maxw > 0 ? `max-width:${+b.maxw}px;width:100%;justify-self:${b.place === 'center' ? 'center' : b.place === 'right' ? 'end' : 'start'};` : '') + (b.style || '');
     el.dataset.bid = b.id;
     if (!d) {
       // блок вимкненого (або видаленого) застосунку: у готовому інтерфейсі — нічого
