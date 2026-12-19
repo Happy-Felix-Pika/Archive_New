@@ -1919,6 +1919,11 @@
   blocks.users = {
     label: 'Користувачі', icon: '👥', group: 'admin',
     props: [
+      { k: 'showUser', label: 'Показувати звичайних користувачів', type: 'bool', def: true },
+      { k: 'showModerator', label: 'Показувати модераторів', type: 'bool', def: true },
+      { k: 'showAdmin', label: 'Показувати адмінів', type: 'bool', def: true },
+      { k: 'search', label: 'Поле пошуку за іменем / поштою', type: 'bool', def: false },
+      { k: 'count', label: 'Показувати, скільки їх', type: 'bool', def: false },
       { k: 'roles', label: 'Зміна ролі', type: 'bool', def: true },
       { k: 'password', label: 'Скидання пароля', type: 'bool', def: true },
       { k: 'remove', label: 'Видалення користувача', type: 'bool', def: true },
@@ -1930,7 +1935,16 @@
         let rows;
         try { rows = await RT.api('/api/users/list-full'); } catch (e) { el.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; return; }
         const me = (ctx.user || {}).user_id;
-        el.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(u => `<div class="uirt-card" data-u="${u.id}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
+        const show = { user: p.showUser !== false, moderator: p.showModerator !== false, admin: p.showAdmin !== false };
+        rows = rows.filter(u => show[u.role] !== false);
+        const q = (el._q || '').toLowerCase();
+        const total = rows.length;
+        if (q) rows = rows.filter(u => `${u.display_name || ''} ${u.email}`.toLowerCase().includes(q));
+        el.innerHTML = (p.search || p.count ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+            ${p.search ? `<input class="uirt-input" data-q placeholder="Пошук: ім'я або пошта" value="${esc(el._q || '')}" style="max-width:320px">` : ''}
+            ${p.count ? `<span class="uirt-muted">${q ? rows.length + ' з ' : ''}${total}</span>` : ''}</div>` : '') +
+          (rows.length ? '' : '<div class="uirt-muted">Нікого</div>') +
+          '<div style="display:flex;flex-direction:column;gap:6px">' + rows.map(u => `<div class="uirt-card" data-u="${u.id}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 12px">
           <div style="flex:1;min-width:180px"><b>${esc(u.display_name || u.email)}</b> ${u.is_owner ? '<span class="uirt-chip">творець</span>' : ''}
             <div class="uirt-muted" style="font-size:.8em">${esc(u.email)}${p.lastLogin && u.last_login_at ? ' · вхід ' + dt(u.last_login_at) : ''}</div></div>
           ${p.roles && !u.is_owner && u.id !== me ? `<select class="uirt-input" data-role style="width:auto">${[['user', 'користувач'], ['moderator', 'модератор'], ['admin', 'адмін']].map(([v, l]) => `<option value="${v}" ${u.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`
@@ -1941,7 +1955,7 @@
           const id = c.dataset.u, u = rows.find(x => String(x.id) === id);
           const r = c.querySelector('[data-role]');
           if (r) r.onchange = async () => {
-            try { await RT.api(`/api/users/${id}/role`, { method: 'POST', body: { role: r.value } }); } catch (e) { alert(e.message); r.value = u.role; }
+            try { await RT.api(`/api/users/${id}/role`, { method: 'POST', body: { role: r.value } }); if (show[r.value] === false) load(); } catch (e) { alert(e.message); r.value = u.role; }
           };
           const pw = c.querySelector('[data-pw]');
           if (pw) pw.onclick = () => {
@@ -1952,6 +1966,13 @@
           if (d) d.onclick = () => { if (confirm(`Видалити користувача ${u.email}?`)) busy(d, async () => { await RT.api(`/api/users/${id}`, { method: 'DELETE' }); c.remove(); }); };
         });
       };
+      el._usersLoad = load;
+      if (!el._usersInput) el.addEventListener('input', el._usersInput = e => {
+        if (!e.target.matches('[data-q]')) return;
+        el._q = e.target.value;
+        clearTimeout(el._qt);
+        el._qt = setTimeout(async () => { await el._usersLoad(); const i = el.querySelector('[data-q]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250);
+      });
       load();
     },
   };
