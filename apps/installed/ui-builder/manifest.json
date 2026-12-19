@@ -14,6 +14,6 @@
      "icon": "🛠", "order": 95, "admin_only": true, "roles": ["admin"]}
   ],
   "pages": [
-    {"id": "main", "js": "static/page.js?v=2", "init": "uiBuilderPageInit"}
+    {"id": "main", "js": "static/page.js?v=3", "init": "uiBuilderPageInit"}
   ]
 }

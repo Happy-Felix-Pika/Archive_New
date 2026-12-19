@@ -194,4 +194,33 @@
       load();
     },
   };
+
+  // ── дії для кнопок ──
+  const A = RT.actions, M = ['moderator', 'admin'];
+  A['pending.approveAll'] = { label: 'Зберегти всі файли з черги «На перевірку»', icon: '✓', roles: M, params: [],
+    async run() { const r = await RT.api('/api/pending/approve-all', { method: 'POST' }); return r.total ? `✓ Зберігаю ${r.total} — хід у «Фонових задачах»` : 'Черга порожня'; } };
+  A['pending.rejectAll'] = { label: 'Відхилити всі файли з черги', icon: '✕', roles: M, params: [],
+    async run() { const r = await RT.api('/api/pending/reject-all', { method: 'POST' }); return `✓ Відхилено: ${r.deleted || 0}`; } };
+  A['pending.rejectNear'] = { label: 'Відхилити майже однакові', icon: '≈', roles: M,
+    params: [{ k: 'max', label: 'Відмінність до (0–20; «?» — спитати)', type: 'number', def: 2 }],
+    async run(a) {
+      const max = parseInt(a.max) || 0;
+      const dry = await RT.api('/api/pending/reject-below', { method: 'POST', body: { max_distance: max, dry_run: true } });
+      const n = dry.count ?? dry.would_reject ?? dry.total ?? 0;
+      if (!n) return 'Таких немає';
+      if (!confirm(`Відхилити ${n} файлів з відмінністю до ${max}?`)) return;
+      const r = await RT.api('/api/pending/reject-below', { method: 'POST', body: { max_distance: max } });
+      return `✓ Відхилено: ${r.deleted ?? n}`;
+    } };
+  A['dup.scanAll'] = { label: 'Шукати дублікати по всьому архіву', icon: '🔍', roles: M,
+    params: [{ k: 'threshold', label: 'Поріг схожості (0–20)', type: 'number', def: 8 }],
+    async run(a) { await RT.api('/api/duplicate-scan/global', { method: 'POST', body: { threshold: parseInt(a.threshold) || 8 } }); return '🔍 Пошук запущено — хід у «Фонових задачах»'; } };
+  A['dup.autoResolve'] = { label: 'Автоматично прибрати очевидні дублікати', icon: '⚡', roles: M,
+    params: [{ k: 'max', label: 'Відмінність до (0–20)', type: 'number', def: 2 }, { k: 'dry', label: 'Лише показати, скільки', type: 'bool' }],
+    async run(a) {
+      const r = await RT.api('/api/duplicate-scan/auto-resolve', { method: 'POST', body: { max_distance: parseInt(a.max) || 0, dry_run: !!a.dry } });
+      return r.job_id ? '⚡ Запущено — хід у «Фонових задачах»' : ('✓ ' + (r.message || JSON.stringify(r)));
+    } };
+  A['dup.clear'] = { label: 'Очистити список дублікатів', icon: '🧹', roles: M, params: [],
+    async run() { await RT.api('/api/duplicate-scan/clear-all', { method: 'POST' }); return '✓ Список очищено'; } };
 })();

@@ -311,4 +311,26 @@
       };
     },
   };
+
+  // ── дії для кнопок ──
+  const A = RT.actions, MOD = ['moderator', 'admin'], ADM = ['admin'];
+  const runQ = async body => {
+    const r = await RT.api('/api/run', { method: 'POST', body });
+    return r.queued ? `🕒 У черзі — перед ним ще ${r.queued}` : '▶ Запущено — хід у «Запуску»';
+  };
+  A['archiver.run'] = { label: 'Запустити архіватор', icon: '▶', roles: MOD,
+    params: [{ k: 'mode', label: 'Що робити', type: 'select', def: 'download', options: [['download', 'Скачати нове'], ['dry', 'Пробний запуск'],
+      ['dup', 'Пошук дублікатів'], ['pools', 'Перевірити пули'], ['sync', 'Синхронізація (адмін)'], ['tags', 'Міграція тегів (адмін)'],
+      ['sizes', 'Дописати розміри (адмін)'], ['cleanup', 'Очищення (адмін)'], ['cleanup_dry', 'Очищення — лише показати (адмін)']] },
+      { k: 'artist', label: 'Лише автор («?» — спитати, порожньо — усі)', type: 'text' }],
+    run: a => runQ({ ...{ download: {}, dry: { dry_run: true }, dup: { find_duplicates: true }, pools: { recheck_pools: true }, sync: { sync_all: true },
+      tags: { migrate_tags: true }, sizes: { backfill_sizes: true }, cleanup: { cleanup: true }, cleanup_dry: { cleanup_dry: true } }[a.mode || 'download'],
+      ...(a.artist ? { artist: a.artist } : {}) }) };
+  A['archiver.stop'] = { label: 'Зупинити архіватор', icon: '■', roles: ADM, params: [],
+    async run() { const r = await RT.api('/api/stop', { method: 'POST' }); return '■ ' + (r.note || 'Зупинено'); } };
+  A['archiver.clearlog'] = { label: 'Очистити журнал запуску', icon: '🧹', roles: ADM, params: [],
+    async run() { await RT.api('/api/logs/clear', { method: 'POST' }); return '✓ Журнал очищено'; } };
+  A['artists.autoAll'] = { label: 'Автооновлення для всіх авторів', icon: '⟳', roles: MOD,
+    params: [{ k: 'enabled', label: 'Увімкнути (зняти — вимкнути)', type: 'bool', def: true }],
+    async run(a) { await RT.api('/api/artists/auto-update-bulk', { method: 'POST', body: { enabled: !!a.enabled } }); delete RT._c; return a.enabled ? '✓ Автооновлення увімкнено всім' : '✓ Автооновлення вимкнено всім'; } };
 })();

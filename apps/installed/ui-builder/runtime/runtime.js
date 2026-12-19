@@ -227,6 +227,177 @@
   // ── блоки ──────────────────────────────────────────────────────────
   const sizeProp = { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 };
 
+  // ── дії (що вміють кнопки) ─────────────────────────────────────
+  // Дія — запис у UIRT.actions: { label, icon, group, roles, params:[поля], run(args, ctx) }.
+  // run повертає текст (покажеться внизу) або нічого. Застосунки додають свої
+  // дії так само, як блоки (у своєму ui/blocks.js). Значення параметра «?» —
+  // спитати людину при натисканні.
+  const actions = RT.actions = RT.actions || {};
+
+  RT.toast = function (msg, err) {
+    if (!msg) return;
+    const t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText = `position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100000;max-width:90vw;
+      background:${err ? '#c0392b' : 'var(--u-accent, #7c5cff)'};color:#fff;padding:10px 16px;border-radius:10px;
+      font:14px var(--u-font, system-ui);box-shadow:0 8px 30px #0008`;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), err ? 6000 : 3500);
+  };
+
+  // «?» у параметрі — спитати при натисканні
+  function askArgs(def, args) {
+    const out = { ...(args || {}) };
+    for (const f of def.params || []) {
+      if (out[f.k] === '?') {
+        const v = prompt(f.label + ':', '');
+        if (v === null) return null;
+        out[f.k] = v;
+      }
+      if (out[f.k] === undefined && f.def !== undefined) out[f.k] = f.def;
+    }
+    return out;
+  }
+
+  RT.runAction = async function (act, ctx, btn, confirmText) {
+    if (!act || !act.id) return;
+    const def = actions[act.id];
+    if (!def) { RT.toast(`Дія «${act.id}» недоступна — її застосунок вимкнений`, true); return; }
+    if (def.roles && !def.roles.includes(ctx.role)) { RT.toast('Ця дія не для твоєї ролі', true); return; }
+    if (ctx.editing) { RT.toast(`У готовому інтерфейсі тут виконається: ${def.label}`); return; }
+    if (confirmText && !confirm(confirmText)) return;
+    const args = askArgs(def, act.args);
+    if (!args) return;
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '⏳ ' + old; }
+    try { RT.toast(await def.run(args, ctx)); }
+    catch (e) { RT.toast(e.message, true); }
+    finally { if (btn) { btn.disabled = false; btn.innerHTML = old; } }
+  };
+
+  const ADMIN = ['admin'], MODS = ['moderator', 'admin'];
+  Object.assign(actions, {
+    'page.go': { label: 'Відкрити сторінку', icon: '📄', group: 'Перехід', params: [{ k: 'page', label: 'id сторінки', type: 'page' }],
+      run: (a, ctx) => { ctx.go(a.page); } },
+    'url.open': { label: 'Відкрити адресу', icon: '🔗', group: 'Перехід', params: [{ k: 'url', label: 'Адреса', type: 'text' }, { k: 'newtab', label: 'У новій вкладці', type: 'bool' }],
+      run: a => { a.newtab ? window.open(a.url, '_blank', 'noopener') : (location.href = a.url); } },
+    'ui.standard': { label: 'Відкрити стандартний інтерфейс', icon: '⚙', group: 'Перехід', roles: ADMIN, params: [],
+      run: () => { window.open('/ui/ui-standard', '_blank'); } },
+    'ui.select': { label: 'Вибір інтерфейсу', icon: '🖥', group: 'Перехід', roles: ADMIN, params: [], run: () => { location.href = '/ui-select'; } },
+    'ui.reload': { label: 'Оновити сторінку', icon: '⟳', group: 'Перехід', params: [], run: () => { location.reload(); } },
+    'filter.set': { label: 'Показати в стрічці (фільтр)', icon: '🔍', group: 'Стрічка',
+      params: [{ k: 'artist', label: 'Автор (ім’я)', type: 'text' }, { k: 'tag', label: 'Тег', type: 'text' }, { k: 'pool', label: 'Пул (назва)', type: 'text' },
+        { k: 'page', label: 'Потім відкрити сторінку (id)', type: 'page' }],
+      async run(a, ctx) {
+        const f = {};
+        if (a.artist) {
+          const x = (await RT.artists().catch(() => [])).find(y => (y.artist_name || '').toLowerCase() === a.artist.toLowerCase().replace(/^@/, ''));
+          if (!x) throw new Error('Немає автора «' + a.artist + '»');
+          f.artist_id = x.id; f.artist = x.artist_name;
+        }
+        if (a.tag) {
+          const t = (await RT.tags().catch(() => [])).find(y => y.name.toLowerCase() === a.tag.toLowerCase());
+          if (!t) throw new Error('Немає тегу «' + a.tag + '»');
+          f.tag_id = t.id; f.tag = t.name;
+        }
+        if (a.pool) f.pool = a.pool;
+        ctx.setFilter(f);
+        if (a.page) ctx.go(a.page);
+      } },
+    'filter.reset': { label: 'Скинути фільтри стрічки', icon: '✕', group: 'Стрічка', params: [], run: (a, ctx) => { ctx.setFilter({}); } },
+    'viewer.random': { label: 'Випадковий арт', icon: '🎲', group: 'Стрічка',
+      params: [{ k: 'kind', label: 'Що', type: 'select', options: [['image', 'Картинка'], ['video', 'Відео'], ['all', 'Будь-що']], def: 'image' }, { k: 'fav', label: 'З улюбленого', type: 'bool' }],
+      async run(a) {
+        const r = await RT.api(`/api/gallery/ids?filter=${a.kind || 'image'}${a.fav ? '&favorites=1' : ''}`);
+        const ids = (r && r.ids) || [];
+        if (!ids.length) return 'Нічого немає';
+        const list = ids.map(id => ({ gallery: id }));
+        RT.viewer.open(list, Math.floor(Math.random() * list.length));
+      } },
+    'auth.logout': { label: 'Вийти', icon: '🚪', group: 'Обліковий запис', params: [], run: (a, ctx) => ctx.logout() },
+    'auth.password': { label: 'Змінити свій пароль', icon: '🔑', group: 'Обліковий запис', params: [],
+      async run() {
+        const old_password = prompt('Поточний пароль:'); if (!old_password) return;
+        const new_password = prompt('Новий пароль (мінімум 8 символів):'); if (!new_password) return;
+        if (prompt('Ще раз новий пароль:') !== new_password) throw new Error('Паролі не збігаються');
+        await RT.api('/api/auth/change-password', { method: 'POST', body: { old_password, new_password } });
+        return '✓ Пароль змінено';
+      } },
+    'tag.create': { label: 'Створити тег', icon: '🏷', group: 'Архів', roles: MODS,
+      params: [{ k: 'name', label: 'Назва тегу («?» — спитати)', type: 'text', def: '?' },
+        { k: 'category', label: 'Категорія', type: 'select', options: [['other', 'Інше'], ['general', 'Загальний'], ['character', 'Персонаж'], ['species', 'Вид']], def: 'other' }],
+      async run(a) { await RT.api('/api/tags', { method: 'POST', body: { name: a.name, category: a.category } }); delete _cache.tags; return `✓ Тег «${a.name}» створено`; } },
+    'trash.empty': { label: 'Очистити кошик', icon: '🗑', group: 'Архів', roles: ADMIN, params: [],
+      async run() { await RT.api('/api/trash/empty', { method: 'POST' }); return '✓ Кошик очищено'; } },
+    'jobs.cancelAll': { label: 'Скасувати всі задачі в черзі', icon: '⊘', group: 'Архів', roles: MODS, params: [],
+      async run() {
+        const rows = await RT.api('/api/jobs?limit=200');
+        const q = (rows || []).filter(j => j.status === 'pending');
+        for (const j of q) await RT.api(`/api/jobs/${j.id}/cancel`, { method: 'POST' }).catch(() => {});
+        return `✓ Скасовано: ${q.length}`;
+      } },
+    'notify.enable': { label: 'Увімкнути сповіщення браузера', icon: '🔔', group: 'Обліковий запис', params: [],
+      async run() { if (!('Notification' in window)) throw new Error('Браузер не вміє сповіщення'); const r = await Notification.requestPermission(); return r === 'granted' ? '✓ Сповіщення увімкнено' : 'Браузер не дозволив сповіщення'; } },
+    'api.call': { label: 'Свій запит до API', icon: '⚡', group: 'Для досвідчених', roles: ADMIN,
+      params: [{ k: 'method', label: 'Метод', type: 'select', options: [['POST', 'POST'], ['GET', 'GET'], ['DELETE', 'DELETE']], def: 'POST' },
+        { k: 'url', label: 'Адреса (напр. /api/duplicate-scan/global)', type: 'text' }, { k: 'body', label: 'Тіло JSON (необов’язково)', type: 'code' }],
+      async run(a) {
+        let body;
+        if (a.body && a.method !== 'GET') { try { body = JSON.parse(a.body); } catch (e) { throw new Error('Тіло — не JSON: ' + e.message); } }
+        const r = await RT.api(a.url, { method: a.method || 'POST', ...(body ? { body } : {}) });
+        return '✓ ' + (r && (r.message || r.note) ? (r.message || r.note) : 'Готово');
+      } },
+    'js.run': { label: 'Свій JavaScript', icon: '</>', group: 'Для досвідчених', params: [{ k: 'code', label: 'Код (змінні: ctx, UIRT)', type: 'code' }],
+      run: (a, ctx) => new Function('ctx', 'UIRT', a.code || '')(ctx, RT) },
+  });
+
+  RT.actionGroups = () => {
+    const g = {};
+    Object.entries(actions).forEach(([id, d]) => (g[d.appName || d.group || 'Інше'] = g[d.appName || d.group || 'Інше'] || []).push([id, d]));
+    return g;
+  };
+
+  blocks.buttons = {
+    label: 'Кнопки / меню', icon: '🎛', group: 'elem',
+    props: [
+      { k: 'items', label: 'Кнопки', type: 'items', fields: [
+        { k: 'label', label: 'Напис', type: 'text', def: 'Кнопка' },
+        { k: 'act', label: 'Що робить', type: 'action' },
+        { k: 'style', label: 'Вигляд', type: 'select', options: [['primary', 'Залита'], ['ghost', 'Контурна'], ['danger', 'Червона'], ['link', 'Як посилання']], def: 'primary' },
+        { k: 'confirm', label: 'Спитати перед виконанням (текст; порожньо — ні)', type: 'text' },
+        { k: 'roles', label: 'Кому видно', type: 'roles' },
+      ], def: [{ label: '📄 Головна', act: { id: 'page.go', args: { page: '' } }, style: 'primary' }] },
+      { k: 'layout', label: 'Розкладка', type: 'select', options: [['row', 'В ряд'], ['column', 'Стовпчиком'], ['menu', 'Випадне меню (одна кнопка)'], ['select', 'Випадний список']], def: 'row' },
+      { k: 'menuLabel', label: 'Напис меню / списку', type: 'text', def: '☰ Дії' },
+      { k: 'align', label: 'Вирівнювання', type: 'select', options: [['flex-start', 'Ліворуч'], ['center', 'По центру'], ['flex-end', 'Праворуч'], ['stretch', 'На всю ширину']], def: 'flex-start' },
+    ],
+    render(el, p, ctx) {
+      const items = (p.items || []).filter(it => RT.canSee(it, ctx.role) && (!it.act || !actions[it.act.id] || !actions[it.act.id].roles || actions[it.act.id].roles.includes(ctx.role)));
+      const cls = s => s === 'ghost' ? 'uirt-btn ghost' : s === 'danger' ? 'uirt-btn" style="background:#c0392b' : s === 'link' ? 'uirt-btn ghost" style="border:0;text-decoration:underline' : 'uirt-btn';
+      const st = p.align === 'stretch' ? 'flex:1;justify-content:center' : '';
+      if (!items.length) { el.innerHTML = ctx.editing ? '<span class="uirt-muted">Додай кнопки в налаштуваннях блоку</span>' : ''; return; }
+      if (p.layout === 'select') {
+        el.innerHTML = `<select class="uirt-input" style="width:auto;max-width:100%"><option value="">${esc(p.menuLabel || '☰ Дії')}</option>${items.map((it, i) => `<option value="${i}">${esc(it.label)}</option>`).join('')}</select>`;
+        const s = el.querySelector('select');
+        s.onchange = () => { const it = items[+s.value]; s.value = ''; if (it) RT.runAction(it.act, ctx, null, it.confirm); };
+        return;
+      }
+      if (p.layout === 'menu') {
+        el.innerHTML = `<div style="position:relative;display:flex;justify-content:${p.align === 'stretch' ? 'stretch' : p.align}"><button class="uirt-btn" data-m style="${st}">${esc(p.menuLabel || '☰ Дії')} ▾</button>
+          <div class="uirt-card" data-list style="display:none;position:absolute;top:100%;z-index:60;margin-top:4px;padding:6px;min-width:220px;box-shadow:0 10px 30px #0008">
+          ${items.map((it, i) => `<div class="uirt-list"><div class="row" data-i="${i}">${esc(it.label)}</div></div>`).join('')}</div></div>`;
+        const m = el.querySelector('[data-m]'), list = el.querySelector('[data-list]');
+        m.onclick = e => { e.stopPropagation(); list.style.display = list.style.display === 'none' ? '' : 'none'; };
+        document.addEventListener('click', () => { list.style.display = 'none'; });
+        list.querySelectorAll('[data-i]').forEach(r => r.onclick = () => { list.style.display = 'none'; const it = items[+r.dataset.i]; RT.runAction(it.act, ctx, m, it.confirm); });
+        return;
+      }
+      el.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;flex-direction:${p.layout === 'column' ? 'column' : 'row'};justify-content:${p.align === 'stretch' ? 'stretch' : p.align};align-items:${p.layout === 'column' ? (p.align === 'stretch' ? 'stretch' : p.align) : 'center'}">
+        ${items.map((it, i) => `<button class="${cls(it.style)}" data-i="${i}" ${st ? `style="${st}"` : ''}>${esc(it.label)}</button>`).join('')}</div>`;
+      el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const it = items[+b.dataset.i]; RT.runAction(it.act, ctx, b, it.confirm); });
+    },
+  };
+
   blocks.header = {
     label: 'Шапка', icon: '🏠', group: 'layout',
     props: [
@@ -300,20 +471,19 @@
     label: 'Кнопка', icon: '🔘', group: 'elem',
     props: [
       { k: 'label', label: 'Напис', type: 'text', def: 'Кнопка' },
-      { k: 'action', label: 'Дія', type: 'select', options: [['page', 'Відкрити сторінку'], ['url', 'Відкрити адресу'], ['filter', 'Скинути фільтри стрічки'], ['logout', 'Вийти']], def: 'page' },
-      { k: 'target', label: 'Сторінка (id) або адреса', type: 'text' },
-      { k: 'newtab', label: 'Адресу — у новій вкладці', type: 'bool' },
+      { k: 'act', label: 'Що робить', type: 'action' },
+      { k: 'confirm', label: 'Спитати перед виконанням (текст; порожньо — ні)', type: 'text' },
       { k: 'ghost', label: 'Контурна', type: 'bool' },
       { k: 'align', label: 'Вирівнювання', type: 'select', options: [['left', 'Ліворуч'], ['center', 'По центру'], ['right', 'Праворуч']], def: 'left' },
     ],
     render(el, p, ctx) {
+      // старі збірки: action/target замість act
+      let act = p.act;
+      if (!act || !act.id) act = p.action === 'url' ? { id: 'url.open', args: { url: p.target, newtab: p.newtab } }
+        : p.action === 'filter' ? { id: 'filter.reset' } : p.action === 'logout' ? { id: 'auth.logout' } : { id: 'page.go', args: { page: p.target } };
       el.innerHTML = `<div style="text-align:${esc(p.align)}"><button class="uirt-btn ${p.ghost ? 'ghost' : ''}">${esc(p.label)}</button></div>`;
-      el.querySelector('button').onclick = () => {
-        if (p.action === 'page') ctx.go(p.target);
-        else if (p.action === 'url' && p.target) p.newtab ? window.open(p.target, '_blank', 'noopener') : (location.href = p.target);
-        else if (p.action === 'filter') ctx.setFilter({});
-        else if (p.action === 'logout') ctx.logout();
-      };
+      const b = el.querySelector('button');
+      b.onclick = () => RT.runAction(act, ctx, b, p.confirm);
     },
   };
 
@@ -1243,7 +1413,7 @@
     try { r = await RT.api('/api/ui/blocks'); } catch (e) { console.warn('Блоки застосунків:', e); }
     RT.enabledApps = r.apps || [];
     for (const sc of r.scripts || []) {
-      const before = new Set(Object.keys(blocks));
+      const before = new Set(Object.keys(blocks)), beforeA = new Set(Object.keys(actions));
       await new Promise(res => {
         const el = document.createElement('script');
         el.src = sc.url;
@@ -1251,6 +1421,7 @@
         document.head.appendChild(el);
       });
       Object.keys(blocks).filter(k => !before.has(k)).forEach(k => { blocks[k].app = blocks[k].app || sc.app; blocks[k].appName = sc.name; });
+      Object.keys(actions).filter(k => !beforeA.has(k)).forEach(k => { actions[k].app = actions[k].app || sc.app; actions[k].appName = sc.name; });
     }
     return r;
   });

@@ -81,4 +81,8 @@
       return () => clearInterval(t);
     },
   };
+
+  RT.actions['sourcefind.run'] = { label: 'Шукати джерела для файлів', icon: '🔎', roles: ['moderator', 'admin'],
+    params: [{ k: 'folder', label: 'Лише тека (порожньо — усі; «?» — спитати)', type: 'text' }, { k: 'recheck', label: 'Перевірити й оброблені', type: 'bool' }],
+    async run(a) { await RT.api('/api/apps/sourcefind/run', { method: 'POST', body: { folder: a.folder || '', recheck: !!a.recheck } }); return '🔎 Пошук запущено'; } };
 })();
