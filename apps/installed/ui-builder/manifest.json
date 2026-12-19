@@ -1,0 +1,19 @@
+{
+  "id": "ui-builder",
+  "name": "Конструктор інтерфейсу",
+  "version": "1.0.0",
+  "description": "Візуальний редактор: збираєш інтерфейс архіву з блоків (стрічка артів, каталог, автори, пошук, лічильники, свій HTML/JS), налаштовуєш тему й сторінки — і зберігаєш як окремий застосунок-інтерфейс.",
+  "author": "Felix",
+  "core_api_version": 1,
+  "min_core_version": "1.0.0",
+  "dependencies": {},
+  "permissions": ["storage"],
+  "backend": "backend",
+  "menu": [
+    {"id": "main", "label": {"uk": "Конструктор інтерфейсу", "ru": "Конструктор интерфейса", "en": "UI builder"},
+     "icon": "🛠", "order": 95, "admin_only": true, "roles": ["admin"]}
+  ],
+  "pages": [
+    {"id": "main", "js": "static/page.js", "init": "uiBuilderPageInit"}
+  ]
+}
