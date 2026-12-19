@@ -2238,15 +2238,16 @@ function galToggleCat(cat) {
 
 function tagChipHtml(t) {
   const sel = _galTagIds.has(t.id);
-  const hideSel = _galTagMode === 'hide' && _galHideTagIds.has(t.id);
-  const showSel = _galTagMode === 'show' && sel;
+  // вибране й заборонене видно завжди, незалежно від режиму «показати / сховати»
+  const hideSel = _galHideTagIds.has(t.id);
+  const showSel = sel;
   const anySelected = showSel || hideSel;
   const bg  = showSel ? 'var(--accent)' : hideSel ? 'var(--red)' : 'transparent';
   const col = anySelected ? '#fff' : 'var(--muted)';
   const brd = showSel ? 'var(--accent)' : hideSel ? 'var(--red)' : 'var(--border)';
   const cnt = t.usage_count > 0 ? `<span style="opacity:.45;font-size:10px;margin-left:3px">${t.usage_count}</span>` : '';
-  return `<span class="tag-chip ${anySelected?'selected':''}"
-    style="background:${bg};color:${col};border-color:${brd}"
+  return `<span class="tag-chip ${anySelected?'selected':''}" title="${showSel ? 'У пошуку' : hideSel ? 'Заборонено' : ''}"
+    style="background:${bg};color:${col};border-color:${brd}${hideSel ? ';text-decoration:line-through' : ''}"
     data-tag-id="${esc(String(t.id))}" onclick="galToggleTag(isNaN(this.dataset.tagId) ? this.dataset.tagId : +this.dataset.tagId)">${esc(t.name)}${cnt}</span>`;
 }
 
