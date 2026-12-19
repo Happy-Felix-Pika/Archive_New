@@ -94,3 +94,6 @@ textarea.code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-h
 .uib-tbl td{padding:4px 6px;border-bottom:1px solid var(--e-border);vertical-align:top}
 .uib-tbl td.h{color:var(--e-muted,#888)}
 .uib-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+
+.uib-trb{background:none;border:1px solid var(--e-border);border-radius:7px;cursor:pointer;padding:5px 6px;font-size:13px;line-height:1;color:inherit;flex:none}
+.uib-trb:hover{border-color:var(--e-accent,#7c5cff)}

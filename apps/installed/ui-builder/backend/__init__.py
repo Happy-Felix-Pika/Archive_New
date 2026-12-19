@@ -66,7 +66,7 @@ def _index_html(app_id, name) -> str:
 <body>
 <div id="uirt-root"></div>
 <script src="/i18n.js"></script>
-<script src="/static/i18n.js?v=2"></script>
+<script src="/static/i18n.js?v=3"></script>
 <script src="/apps/{app_id}/ui/runtime.js?v={v}"></script>
 <script>
 fetch('/apps/{app_id}/ui/layout.json?t=' + Date.now(), {{cache: 'no-store'}})

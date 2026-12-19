@@ -19,7 +19,7 @@
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // мова — та сама, що в стандартному (localStorage 'lang'); переклад робить /static/i18n.js
   RT.lang = (() => { try { return localStorage.getItem('lang') || 'uk'; } catch (e) { return 'uk'; } })();
-  RT.LANGS = { uk: 'Українська', en: 'English' };
+  RT.LANGS = { uk: 'Українська', en: 'English', ru: 'Русский' };
   RT.langs = () => Object.keys(RT.LANGS).filter(k => k === 'uk' || !window.I18N_BUNDLE || window.I18N_BUNDLE[k]);
   RT.setLang = l => {
     if (l === 'toggle') { const ls = RT.langs(); l = ls[(ls.indexOf(RT.lang) + 1) % ls.length]; }
@@ -438,7 +438,7 @@
         RT.viewer.open(list, Math.floor(Math.random() * list.length));
       } },
     'lang.set': { label: 'Змінити мову', icon: '🌐', group: 'Обліковий запис',
-      params: [{ k: 'lang', label: 'Мова', type: 'select', options: [['toggle', 'Наступна (перемикати)'], ['uk', 'Українська'], ['en', 'English']], def: 'toggle' }],
+      params: [{ k: 'lang', label: 'Мова', type: 'select', options: [['toggle', 'Наступна (перемикати)'], ['uk', 'Українська'], ['en', 'English'], ['ru', 'Русский']], def: 'toggle' }],
       run: a => RT.setLang(a.lang || 'toggle') },
     'auth.logout': { label: 'Вийти', icon: '🚪', group: 'Обліковий запис', params: [], run: (a, ctx) => ctx.logout() },
     'auth.password': { label: 'Змінити свій пароль', icon: '🔑', group: 'Обліковий запис', params: [],
@@ -2789,6 +2789,7 @@
 
   RT.mount = async function (root, layout) {
     layout = RT.normalize(layout);
+    if (window.i18nAdd && layout.i18n) window.i18nAdd(layout.i18n);   // свої переклади (назви, кнопки)
     root.classList.add('uirt-root');
     RT.applyTheme(root, layout.theme);
     RT.applyTheme(document.documentElement, layout.theme);  // переглядач і вікна — поза root

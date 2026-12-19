@@ -126,7 +126,7 @@
       <aside class="uib-left">
         <div class="uib-tabs">
           <button data-tab="std" style="display:none">🖥</button><button data-tab="blocks">Блоки</button><button data-tab="pages">Сторінки</button>
-          <button data-tab="theme">Тема</button><button data-tab="code">Код</button>
+          <button data-tab="theme">Тема</button><button data-tab="code">Код</button><button data-tab="langs" title="Переклади своїх написів">🌐</button>
         </div>
         <div class="uib-pane" id="uib-left"></div>
       </aside>
@@ -430,6 +430,7 @@
     const L = $('#uib-left');
     if (E.tab === 'std') { renderStdLeft(L); return; }
     if (E.tab === 'theme' && isStd()) { renderStdTheme(L); return; }
+    if (E.tab === 'langs') { renderLangs(L); return; }
     if (E.tab === 'blocks') {
       const item = ([k, d]) => `<div draggable="true" data-new="${esc(k)}" title="${d.appName ? 'Від застосунку «' + esc(d.appName) + '». ' : ''}Перетягни на полотно або клікни"><i>${esc(d.icon || '▫')}</i>${esc(d.label || k)}</div>`;
       const all = Object.entries(RT.blocks).filter(([, d]) => !d.hidden);
@@ -776,6 +777,73 @@
     if (b.uid) $$('.uib-item').forEach(x => { const r = findBlock(x.dataset.id); if (r && r.type === 'ref' && r.props && r.props.ref === b.uid && r !== b) x.replaceWith(itemEl(r)); });
   }
 
+  // ── переклади своїх написів (layout.i18n = {en:{фраза:переклад}, ru:{…}}) ──
+  const TR_LANGS = [['en', 'EN'], ['ru', 'RU']];
+  const TR_SKIP = new Set(['css', 'js', 'code', 'style', 'cls', 'id', 'uid', 'html', 'sel', 'badge', 'count', 'page', 'ref', 'url', 'src', 'logo', 'link', 'i18n', 'act', 'theme', 'target', 'startPage', 'base']);
+  const CYR = /[А-Яа-яІіЇїЄєҐґ]/;
+  function layoutTexts() {
+    const out = new Map();
+    const walk = (v, k) => {
+      if (TR_SKIP.has(k)) return;
+      if (typeof v === 'string') { const t = v.trim(); if (t && CYR.test(t) && t.length < 400) out.set(t, (out.get(t) || 0) + 1); }
+      else if (Array.isArray(v)) v.forEach(x => walk(x, ''));
+      else if (v && typeof v === 'object') Object.entries(v).forEach(([kk, x]) => walk(x, kk));
+    };
+    walk(E.layout, '');
+    return [...out.keys()];
+  }
+  const trGet = (lang, text) => ((E.layout.i18n || {})[lang] || {})[text] || '';
+  function trSet(lang, text, val) {
+    E.layout.i18n = E.layout.i18n || {};
+    const d = E.layout.i18n[lang] = E.layout.i18n[lang] || {};
+    if (val && val.trim()) d[text] = val.trim(); else delete d[text];
+    E.dirty = true; status();
+    if (isStd() && typeof stdApply === 'function') stdApply();
+  }
+  function renderLangs(L) {
+    const texts = layoutTexts();
+    const miss = t => TR_LANGS.some(([l]) => !trGet(l, t));
+    const only = E._trMiss;
+    const rows = texts.filter(t => !only || miss(t));
+    L.innerHTML = `<div class="uib-grp">Переклади своїх написів</div>
+      <div class="uib-hint" style="margin-top:0">Назви сторінок, кнопок, заголовки, тексти — усе, що ти написав українською.
+        Переклад показується, коли людина вмикає EN або RU. Стандартні написи архіву перекладаються самі.</div>
+      <label class="uib-f ck"><input type="checkbox" data-miss ${only ? 'checked' : ''}> лише неперекладені (${texts.filter(miss).length} з ${texts.length})</label>
+      ${rows.map((t, i) => `<div class="uib-page" style="padding:8px"><div style="font-size:12px;margin-bottom:4px;overflow-wrap:anywhere"><b>${esc(t)}</b></div>
+        ${TR_LANGS.map(([l, lab]) => `<div class="uib-row" style="margin-bottom:4px"><span style="width:26px;font-size:11px;opacity:.7">${lab}</span><input class="uib-in" data-tr="${i}" data-l="${l}" value="${esc(trGet(l, t))}" placeholder="${lab === 'EN' ? 'переклад англійською' : 'перевод на русский'}"></div>`).join('')}
+      </div>`).join('') || '<div class="uib-hint">Немає написів українською</div>'}`;
+    $('[data-miss]', L).onchange = e => { E._trMiss = e.target.checked; renderLangs(L); };
+    $$('[data-tr]', L).forEach(inp => inp.oninput = () => trSet(inp.dataset.l, rows[+inp.dataset.tr], inp.value));
+  }
+  // кнопка 🌐 біля поля з текстом — переклад саме цього напису
+  function trDialog(text) {
+    text = String(text || '').trim();
+    if (!CYR.test(text)) { toast('Спершу впиши напис українською', true); return; }
+    const m = modal(`<h3>🌐 Переклад</h3><div class="uib-hint" style="margin-top:0"><b>${esc(text)}</b></div>
+      ${TR_LANGS.map(([l, lab]) => `<div class="uib-f"><label>${lab === 'EN' ? 'English' : 'Русский'}</label><input class="uib-in" data-l="${l}" value="${esc(trGet(l, text))}"></div>`).join('')}
+      <div class="uib-hint">Той самий напис будь-де в інтерфейсі перекладеться однаково. Усі переклади — у вкладці 🌐 ліворуч.</div>
+      <div class="uib-row" style="justify-content:flex-end;margin-top:10px"><button class="uib-btn primary" data-ok>Готово</button></div>`);
+    $$('[data-l]', m).forEach(i => i.oninput = () => trSet(i.dataset.l, text, i.value));
+    $('[data-ok]', m).onclick = () => m.remove();
+    const f = $('[data-l]', m); if (f) f.focus();
+  }
+  // додати 🌐 до текстових полів у панелі
+  function addTrButtons(box) {
+    $$('input.uib-in[type=text], input.uib-in:not([type]), textarea.uib-in:not(.code)', box).forEach(inp => {
+      if (inp.dataset.trb || inp.closest('.uib-modal')) return;
+      const k = inp.dataset.f || inp.dataset.k || '';
+      if (TR_SKIP.has(k) || /^(f-)?(cls|uid|url|src|logo|sel)$/.test(inp.id || '')) return;
+      inp.dataset.trb = '1';
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'uib-trb'; b.textContent = '🌐'; b.title = 'Переклад цього напису (EN / RU)';
+      b.onclick = e => { e.preventDefault(); trDialog(inp.value); };
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;gap:4px;align-items:flex-start';
+      inp.replaceWith(wrap); wrap.appendChild(inp); wrap.appendChild(b);
+      inp.style.flex = '1';
+    });
+  }
+
   // ── права панель: властивості ──────────────────────────────────────
   // ── складні поля: «що робить» (дія), список кнопок, вибір сторінки ──
   // Маленький будівник форм: поле → елемент, зміни — у obj, після — onChange().
@@ -963,6 +1031,9 @@
       });
     });
     $$('[data-a]', R).forEach(x => x.onclick = () => blockAction(b.id, x.dataset.a));
+    addTrButtons(R);
+    // кнопки в списках (items) домальовуються пізніше
+    if (!R._trObs) { R._trObs = new MutationObserver(() => addTrButtons(R)); R._trObs.observe(R, { childList: true, subtree: true }); }
   }
 
   // ── відкрити / зберегти ────────────────────────────────────────────

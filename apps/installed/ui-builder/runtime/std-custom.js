@@ -184,6 +184,7 @@
 
   W.STD_APPLY = function (layout) {
     L = layout || L || {};
+    if (W.i18nAdd && L.i18n) W.i18nAdd(L.i18n);
     applyAll();
     const cur = document.querySelector('.page.active');
     if (cur && cur.id.startsWith('page-cp-')) renderCustom(cur.id.slice(5));
@@ -191,6 +192,7 @@
 
   async function init() {
     L = W.__STD_LAYOUT__ || L || {};
+    if (W.i18nAdd && L.i18n) W.i18nAdd(L.i18n);   // свої переклади (назви, кнопки, пункти меню)
     try { const r = await fetch('/api/auth/me', { credentials: 'same-origin' }); W.__stdMe = await r.json(); role = W.__stdMe.role || null; } catch (e) { /* */ }
     // showPage: свої сторінки малюємо самі; заголовок — з налаштувань
     const orig = W.showPage;
