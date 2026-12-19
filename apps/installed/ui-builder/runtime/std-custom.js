@@ -45,8 +45,9 @@
     if (!nav || !L) return;
     const M = (L.std && L.std.menu) || {};
     applying = true;
-    // свої сторінки — пункти меню
+    // свої сторінки — пункти меню (крім «не показувати в меню»: це, напр., вміст вкладок)
     (L.pages || []).forEach(pg => {
+      if (pg.hidden) { ensurePage(pg); return; }
       const pid = 'cp-' + pg.id;
       let it = nav.querySelector(`.nav-item[data-page="${pid}"]`);
       if (!it) {
@@ -66,7 +67,7 @@
       ensurePage(pg);
     });
     nav.querySelectorAll('.nav-item[data-custom]').forEach(it => {
-      if (!(L.pages || []).some(pg => 'cp-' + pg.id === it.dataset.page)) it.remove();
+      if (!(L.pages || []).some(pg => !pg.hidden && 'cp-' + pg.id === it.dataset.page)) it.remove();
     });
     // назви, значки, порядок, кому сховати
     const items = [...nav.querySelectorAll('.nav-item')];
