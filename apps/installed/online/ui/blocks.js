@@ -125,10 +125,11 @@
           <img loading="lazy" src="${esc(media(x.thumb_url || x.preview_url))}" alt="">
           ${x.is_video ? '<span class="vid">▶</span>' : x.is_flash ? '<span class="vid">🕹</span>' : ''}
           ${p.marks && x.in_library ? '<span class="vid" style="left:6px;right:auto;background:#2e9e6a">✓ в архіві</span>' : ''}
-          <span class="cap" style="display:flex;justify-content:space-between;gap:4px"><span style="overflow:hidden;text-overflow:ellipsis">${esc((x.artists || []).join(', '))}</span>${p.favorites ? `<b data-fav="${i}" style="cursor:pointer">${x.is_favorite ? '★' : '☆'}</b>` : ''}</span></a>`).join('') ||
+          <span class="cap" style="display:flex;justify-content:space-between;gap:4px"><span style="overflow:hidden;text-overflow:ellipsis">${esc((x.artists || []).join(', '))}</span>${x.pool_id && S.mode !== 'pool' ? `<b data-tpool="${i}" title="Усі роботи серії «${esc(x.pool_name || '')}»" style="cursor:pointer">📦</b>` : ''}${p.favorites ? `<b data-fav="${i}" style="cursor:pointer">${x.is_favorite ? '★' : '☆'}</b>` : ''}</span></a>`).join('') ||
           (!r.error ? '<div class="uirt-muted">Нічого не знайдено</div>' : '');
         grid.querySelectorAll('[data-i]').forEach(a => a.onclick = e => {
           if (e.target.dataset.fav) { e.stopPropagation(); toggleFav(+e.target.dataset.fav, e.target); return; }
+          if (e.target.dataset.tpool) { e.stopPropagation(); const x = results[+e.target.dataset.tpool]; searchPool(x.pool_id, x.pool_name); return; }
           show(+a.dataset.i);
         });
         pg.innerHTML = S.page > 1 || S.page < totalPages ? `<button class="uirt-btn ghost" data-p="first" ${S.page <= 1 ? 'disabled' : ''}>«</button><button class="uirt-btn ghost" data-p="-1" ${S.page <= 1 ? 'disabled' : ''}>‹</button>
@@ -142,6 +143,7 @@
         const go = pg.querySelector('[data-go]');
         if (go) go.onchange = () => { S.page = Math.max(1, parseInt(go.value) || 1); run(); };
         if (scroll && !ctx.editing) el.scrollIntoView({ block: 'nearest' });
+        if (S.openFirst) { S.openFirst = false; if (results.length) show(0); }   // у серію з перегляду — одразу перша сторінка
       };
 
       const toggleFav = async (i, star) => {
@@ -163,7 +165,7 @@
         S = { page: 1, mode: 'search', artist: name };
         run();
       };
-      const searchPool = (id, name) => { history.push(snapshot()); S = { page: 1, mode: 'pool', pool: { id, name } }; run(); };
+      const searchPool = (id, name, open) => { history.push(snapshot()); S = { page: 1, mode: 'pool', pool: { id, name }, openFirst: !!open }; run(); };
 
       const downloadArtist = async name => {
         name = (name || '').trim();
@@ -311,7 +313,9 @@
               ${(x.artists || []).filter(Boolean).map(a => `<a data-artist="${esc(a)}" style="cursor:pointer;color:#fff;text-decoration:underline">${esc(a)}${known[a] ? ' ✓' : ''}</a>`).join(', ')}
               <span class="uirt-chip" style="background:#fff2;color:#fff">${esc(x.source || src.id)}</span>
               ${x.in_library ? `<span style="color:#3ccf8e">✓ уже в архіві${x.library_copy ? ' (копія з іншого сайту)' : ''}</span>` : ''}
-              ${x.pool_id ? `<a data-pool style="cursor:pointer;color:#fff">📖 ${esc(x.pool_name || 'серія')}</a>` : ''}
+              ${x.pool_id ? (() => { const inP = S.mode === 'pool' && S.pool && String(S.pool.id) === String(x.pool_id), pc = Math.round(((idx + 1) / results.length) * 100);
+                return `<span data-pool class="uirt-chip" style="background:#fff2;color:#fff;cursor:${inP ? 'default' : 'pointer'};gap:8px" title="${inP ? 'Ти в цій серії' : 'Усі роботи серії (клавіша P)'}">📦 ${esc(x.pool_name || 'серія')}
+                  ${inP ? `<span style="display:inline-block;width:60px;height:4px;background:#fff3;border-radius:2px;overflow:hidden"><span style="display:block;height:100%;width:${pc}%;background:var(--u-accent,#7c5cff)"></span></span><span style="font-size:.85em;opacity:.8">стор. ${idx + 1} з ${results.length}</span>` : '<span style="font-size:.8em;opacity:.7">(P)</span>'}</span>`; })() : ''}
               <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
                 ${p.bookmarks ? '<b data-v="bm" style="cursor:pointer" title="Закладка — продовжити звідси">🔖</b>' : ''}
                 ${x.post_url ? `<a href="${esc(x.post_url)}" target="_blank" rel="noopener">↗ оригінал</a>` : ''}</span></div>
@@ -322,7 +326,12 @@
               ${p.attach && mod ? '<button class="uirt-btn ghost" data-v="at" style="color:#fff">🔗 Приєднати до автора…</button>' : ''}</div></div>`;
         document.body.appendChild(v);
         const close = () => { v.remove(); document.removeEventListener('keydown', key); };
-        const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') { close(); show(idx - 1); } else if (e.key === 'ArrowRight') { close(); show(idx + 1); } };
+        const inPool = () => S.mode === 'pool' && S.pool && String(S.pool.id) === String(x.pool_id);
+        const key = e => {
+          if (e.target.closest && e.target.closest('input,textarea,select')) return;
+          if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') { close(); show(idx - 1); } else if (e.key === 'ArrowRight') { close(); show(idx + 1); }
+          else if (['p', 'P', 'з', 'З'].includes(e.key) && x.pool_id && !inPool()) { close(); searchPool(x.pool_id, x.pool_name, true); }   // P — у серію (як у стандартному)
+        };
         document.addEventListener('keydown', key);
         v.querySelector('.x').onclick = close;
         v.querySelector('.prev').onclick = () => { close(); show(idx - 1); };
@@ -336,7 +345,7 @@
           if (tg) { history.push(snapshot()); tg.value = (tg.value.trim() + ' ' + c.dataset.tag).trim(); S = { page: 1, mode: 'search' }; run(); }
         });
         const pl = v.querySelector('[data-pool]');
-        if (pl) pl.onclick = () => { close(); searchPool(x.pool_id, x.pool_name); };
+        if (pl) pl.onclick = () => { if (inPool()) return; close(); searchPool(x.pool_id, x.pool_name, true); };
         const act = (k, fn) => { const b = v.querySelector(`[data-v="${k}"]`); if (b) b.onclick = fn; };
         act('fav', async () => { const r = await toggleFav(idx); v.querySelector('[data-v="fav"]').textContent = r ? '★' : '☆'; const s = grid.querySelector(`[data-fav="${idx}"]`); if (s) s.textContent = r ? '★' : '☆'; });
         act('bm', () => saveBookmark(x));

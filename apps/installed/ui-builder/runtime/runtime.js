@@ -129,6 +129,9 @@
 .uirt-chip b{opacity:.6;font-weight:400}
 .uirt-list{display:flex;flex-direction:column;gap:2px;max-height:var(--h,none);overflow:auto}
 .uirt-list .row{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;cursor:pointer}
+.uirt-list .row{text-align:left;align-items:flex-start}
+.uirt-list .row>span:first-child{flex:1;min-width:0}
+.uirt-list .row>b,.uirt-list .row>span:last-child:not(:first-child){flex:none;white-space:nowrap}
 .uirt-list .row:hover{background:var(--u-border)}
 .uirt-list .row.on{background:var(--u-accent);color:#fff}
 .uirt-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--u-gap)}
@@ -1339,7 +1342,7 @@
         S.pool = name;
         if (m && m.artist_id) S.artist = { id: String(m.artist_id), name: m.artist };
         S.tags = []; S.hide = [];   // у пулі — усе, що в ньому є (як у стандартному)
-        S._startId = m ? m.id : null;
+        S._startId = null;   // пул — завжди з першої сторінки
         drawBar();
         load();
       }
