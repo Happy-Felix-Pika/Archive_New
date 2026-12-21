@@ -20,7 +20,7 @@ from email.utils import formataddr
 from flask import Blueprint, jsonify, request as flask_request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from core.auth import OWNER_ID, admin_required, current_user_id, get_user_settings, is_owner, login_required
+from core.auth import OWNER_ID, admin_required, current_user_id, forget_session_cache, get_user_settings, is_owner, login_required, start_session
 from core.config import load_config
 from core.permissions import perm_required
 from core.db import get_db, q, qq
@@ -101,6 +101,7 @@ def _check_new_password(pwd) -> str | None:
 def _set_password(db, user_id: int, pwd: str):
     with db.cursor() as cur:
         cur.execute("UPDATE users SET password_hash=%s WHERE id=%s", (generate_password_hash(pwd), user_id))
+    forget_session_cache(user_id)       # решта сесій цього акаунта більше не дійсні
 
 
 # ── «Забули пароль?» ─────────────────────────────────────────────────
@@ -195,6 +196,7 @@ def api_reset():
             cur.execute("""UPDATE password_resets SET status='done', resolved_at=NOW()
                            WHERE user_id=%s AND status IN ('pending','emailed')""", (row["user_id"],))
         db.commit()
+        forget_session_cache(row["user_id"])
     finally:
         db.close()
     return jsonify({"ok": True})
@@ -216,6 +218,7 @@ def api_change_password():
             return jsonify({"error": "Поточний пароль невірний"}), 403
         _set_password(db, session["user_id"], body["new_password"])
         db.commit()
+        start_session(session["user_id"])   # сам лишається всередині, інші пристрої — вийдуть
     finally:
         db.close()
     return jsonify({"ok": True})
@@ -248,6 +251,7 @@ def _admin_set(target_id: int, pwd: str, request_id: int | None = None):
                            WHERE user_id=%s AND status IN ('pending','emailed')""",
                         (current_user_id(), target_id))
         db.commit()
+        forget_session_cache(target_id)
     finally:
         db.close()
 

@@ -1744,5 +1744,6 @@
  "Видалити pool": "Delete pool",
  "Видаляю pool…": "Deleting pool…",
  "Pool «{0}» видалено": "Pool «{0}» deleted",
- "Роботи переїдуть у корінь теки автора, сам pool зникне. Нічого не видаляється.": "Works move to the artist folder root, the pool disappears. Nothing is deleted."
+ "Роботи переїдуть у корінь теки автора, сам pool зникне. Нічого не видаляється.": "Works move to the artist folder root, the pool disappears. Nothing is deleted.",
+ "Забагато невдалих спроб. Зачекай 5 хвилин і спробуй ще раз": "Too many failed attempts. Wait 5 minutes and try again"
 }

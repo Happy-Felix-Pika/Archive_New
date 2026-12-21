@@ -392,7 +392,9 @@ def artists_list():
     try:
         with db.cursor() as cur:
             cur.execute("SELECT id, artist_name, folder_name FROM artists ORDER BY artist_name")
-            return jsonify(cur.fetchall())
+            from core.access import viewer_hidden
+            hidden = viewer_hidden()
+            return jsonify([a for a in cur.fetchall() if a["folder_name"] not in hidden])
     finally:
         db.close()
 

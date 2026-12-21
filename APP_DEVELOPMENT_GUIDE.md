@@ -1079,3 +1079,7 @@ API…», там же перевірка, приклади й довідник).
 keys.view / manage, archives.manage, orphans.view / manage, trash.purge, modlog.view / undo.
 Захисти всередині лишаються: адмінів призначає, знімає, видаляє й міняє їм пароль лише Творець.
 У блоках — `UIRT.can(право, роль)`.
+
+**Сховані теки.** Ендпоінт, що віддає щось про файл або автора, має звіритись із правилами
+доступу: `from core.access import viewer_hidden, path_hidden, artist_hidden`
+(`path_hidden(rel_path)`, `artist_hidden(artist_id)`), інакше схована тека «протікає» назвами.

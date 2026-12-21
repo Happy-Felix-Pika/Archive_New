@@ -1,7 +1,7 @@
 """Онлайн-джерела (e621 / Inkbunny)"""
 
 import hashlib
-import json, mimetypes, os, time
+import json, mimetypes, os, secrets, time
 
 from flask import Blueprint, Response, jsonify, request as flask_request, send_file
 
@@ -168,9 +168,17 @@ def api_live_proxy():
             if not os.path.exists(cache_path):
                 r = req.get(url, stream=True, timeout=20, headers=fetch_headers)
                 r.raise_for_status()
-                with open(cache_path, "wb") as f:
-                    for chunk in r.iter_content(65536):
-                        if chunk: f.write(chunk)
+                # спершу поруч: обрив посеред завантаження лишав у кеші пів картинки,
+                # і вона так і показувалась битою, доки кеш не почиститься
+                tmp = f"{cache_path}.{secrets.token_hex(4)}.tmp"
+                try:
+                    with open(tmp, "wb") as f:
+                        for chunk in r.iter_content(65536):
+                            if chunk: f.write(chunk)
+                    os.replace(tmp, cache_path)
+                finally:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
             return send_file(cache_path, mimetype=mime, conditional=True)
 
         # Відео — стрімимо напряму, без кешу (можуть бути важкі)

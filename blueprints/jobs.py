@@ -6,7 +6,7 @@
 
 from flask import Blueprint, jsonify, request as flask_request
 
-from core.auth import login_required
+from core.auth import current_user_id, is_current_user_moderator, login_required, moderator_required
 from core.jobs import cancel_job, list_jobs, registered_types
 
 bp = Blueprint("jobs", __name__)
@@ -16,8 +16,11 @@ bp = Blueprint("jobs", __name__)
 @login_required
 def api_jobs():
     job_type = flask_request.args.get("type") or None
-    limit    = min(int(flask_request.args.get("limit", 50)), 200)
+    limit    = max(1, min(flask_request.args.get("limit", 50, type=int), 200))
     rows = list_jobs(job_type, limit)
+    if not is_current_user_moderator():     # звичайному — лише запущене ним самим
+        me = current_user_id()
+        rows = [r for r in rows if r.get("created_by") == me]
     for r in rows:
         for k in ("created_at", "started_at", "finished_at"):
             if r.get(k):
@@ -33,6 +36,6 @@ def api_job_types():
 
 
 @bp.route("/api/jobs/<int:job_id>/cancel", methods=["POST"])
-@login_required
+@moderator_required
 def api_job_cancel(job_id):
     return jsonify({"ok": cancel_job(job_id)})

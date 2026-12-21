@@ -162,14 +162,14 @@ def _overview_stats(data, db, **_):
          "color": "c-yellow", "order": 31},
     ]
     with db.cursor() as cur:
-        cur.execute("""SELECT a.artist_name AS label, COUNT(fp.file_id) AS value
+        cur.execute("""SELECT a.artist_name AS label, a.folder_name AS folder, COUNT(fp.file_id) AS value
                        FROM artists a JOIN furry_posts fp ON fp.artist_id = a.id
                        GROUP BY a.id ORDER BY value DESC LIMIT 5""")
         rows = cur.fetchall()
     data["blocks"].append({
         "id": "furry-top-artists",
         "title": {"uk": "Топ авторів", "ru": "Топ авторов", "en": "Top artists"},
-        "rows": [{"label": r["label"], "value": int(r["value"])} for r in rows],
+        "rows": [{"label": r["label"], "folder": r["folder"], "value": int(r["value"])} for r in rows],
     })
     return data
 

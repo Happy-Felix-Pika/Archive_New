@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request as flask_request
 
 
 from core.auth import OWNER_ID, ROLES, admin_required, current_user_id, is_owner
+from core.auth import forget_session_cache
 from core.permissions import perm_required
 from core.db import get_db, q, qq
 
@@ -91,6 +92,7 @@ def api_users_delete(user_id):
             cur.execute("DELETE FROM access_codes WHERE used_by=%s", (user_id,))
             cur.execute("DELETE FROM users WHERE id=%s", (user_id,))
         db.commit(); db.close()
+        forget_session_cache(user_id)       # його відкриті вкладки — теж назовні
         return jsonify({"ok": True, "removed": row["display_name"]})
     except Exception as e:
         return jsonify({"error": str(e)}), 500

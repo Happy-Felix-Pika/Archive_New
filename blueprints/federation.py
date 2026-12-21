@@ -7,7 +7,7 @@ import os
 from flask import Blueprint, Response, jsonify, request as flask_request, send_file
 
 
-from blueprints.catalog import api_catalog_file, api_catalog_list, api_catalog_thumb
+from blueprints.catalog import _safe_rel_path, api_catalog_file, api_catalog_list, api_catalog_thumb
 from blueprints.gallery import _gallery_ids_query, _resolve_tag_names, api_gallery_meta, api_gallery_stream
 from core.auth import admin_required, current_user_id
 from core.permissions import perm_required
@@ -230,7 +230,11 @@ def api_external_access_catalog_file():
     valid, key_id = _validate_external_key(key, flask_request.args.get("identity", ""))
     if not valid:
         return _key_error_response(key_id)
-    path = flask_request.args.get("path", "")
+    # саме той шлях, який потім відкриється: «/@тека/…» і «./@тека/…» —
+    # та сама тека, а перевірка за сирим рядком її пропускала
+    path = _safe_rel_path(flask_request.args.get("path"))
+    if not path:
+        return jsonify({"error": "bad path"}), 400
     hidden = get_hidden_folders_for_key(key_id)
     if hidden and path.split("/", 1)[0] in hidden:
         return jsonify({"error": f"Папка «{path.split('/', 1)[0]}» закрита для цього ключа",
@@ -250,7 +254,11 @@ def api_external_access_catalog_thumb():
     valid, key_id = _validate_external_key(key, flask_request.args.get("identity", ""))
     if not valid:
         return _key_error_response(key_id)
-    path = flask_request.args.get("path", "")
+    # саме той шлях, який потім відкриється: «/@тека/…» і «./@тека/…» —
+    # та сама тека, а перевірка за сирим рядком її пропускала
+    path = _safe_rel_path(flask_request.args.get("path"))
+    if not path:
+        return jsonify({"error": "bad path"}), 400
     hidden = get_hidden_folders_for_key(key_id)
     if hidden and path.split("/", 1)[0] in hidden:
         return jsonify({"error": f"Папка «{path.split('/', 1)[0]}» закрита для цього ключа",

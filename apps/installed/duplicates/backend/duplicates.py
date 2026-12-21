@@ -885,6 +885,18 @@ def api_duplicate_scan_clear_all():
         return jsonify({"error": str(e)}), 500
 
 
+def _visible_pairs(rows):
+    """Лише пари, де обидва файли в теках, які ця людина бачить."""
+    from core.access import path_hidden, viewer_hidden
+    hidden = viewer_hidden()
+    out = []
+    for r in rows:
+        a, b = r.pop("_pa", ""), r.pop("_pb", "")
+        if not (path_hidden(a, hidden) or path_hidden(b, hidden)):
+            out.append(r)
+    return out
+
+
 @bp.route("/api/duplicate-scan")
 def api_duplicate_scan_list_all():
     """Список УСІХ пар-кандидатів на дублікати по всій бібліотеці — для
@@ -893,10 +905,10 @@ def api_duplicate_scan_list_all():
         db   = get_db()
         rows = qq(db, """
             SELECT dsr.id, dsr.hamming_distance, dsr.created_at, a.artist_name,
-                   dsr.download_id_a, f_a.name AS filename_a, f_a.ext AS ext_a, da.subfolder AS subfolder_a,
+                   dsr.download_id_a, f_a.rel_path AS _pa, f_a.name AS filename_a, f_a.ext AS ext_a, da.subfolder AS subfolder_a,
                    da.source AS source_a, da.post_id AS post_id_a, da.post_url AS post_url_a,
                    f_a.width AS width_a, f_a.height AS height_a, f_a.size_bytes AS size_a,
-                   dsr.download_id_b, f_b.name AS filename_b, f_b.ext AS ext_b, db2.subfolder AS subfolder_b,
+                   dsr.download_id_b, f_b.rel_path AS _pb, f_b.name AS filename_b, f_b.ext AS ext_b, db2.subfolder AS subfolder_b,
                    db2.source AS source_b, db2.post_id AS post_id_b, db2.post_url AS post_url_b,
                    f_b.width AS width_b, f_b.height AS height_b, f_b.size_bytes AS size_b
             FROM duplicate_scan_results dsr
@@ -907,6 +919,7 @@ def api_duplicate_scan_list_all():
             LEFT JOIN furry_posts db2 ON db2.file_id = f_b.id
             ORDER BY dsr.created_at DESC
         """)
+        rows = _visible_pairs(rows)
         db.close()
         for r in rows:
             if r["created_at"]: r["created_at"] = r["created_at"].isoformat()
@@ -923,10 +936,10 @@ def api_artists_duplicate_scan_list(artist_id):
         db   = get_db()
         rows = qq(db, """
             SELECT dsr.id, dsr.hamming_distance, dsr.created_at,
-                   dsr.download_id_a, f_a.name AS filename_a, f_a.ext AS ext_a, da.subfolder AS subfolder_a,
+                   dsr.download_id_a, f_a.rel_path AS _pa, f_a.name AS filename_a, f_a.ext AS ext_a, da.subfolder AS subfolder_a,
                    da.source AS source_a, da.post_id AS post_id_a, da.post_url AS post_url_a,
                    f_a.width AS width_a, f_a.height AS height_a, f_a.size_bytes AS size_a,
-                   dsr.download_id_b, f_b.name AS filename_b, f_b.ext AS ext_b, db2.subfolder AS subfolder_b,
+                   dsr.download_id_b, f_b.rel_path AS _pb, f_b.name AS filename_b, f_b.ext AS ext_b, db2.subfolder AS subfolder_b,
                    db2.source AS source_b, db2.post_id AS post_id_b, db2.post_url AS post_url_b,
                    f_b.width AS width_b, f_b.height AS height_b, f_b.size_bytes AS size_b
             FROM duplicate_scan_results dsr
@@ -937,6 +950,7 @@ def api_artists_duplicate_scan_list(artist_id):
             WHERE dsr.artist_id=%s
             ORDER BY dsr.created_at DESC
         """, (artist_id,))
+        rows = _visible_pairs(rows)
         db.close()
         for r in rows:
             if r["created_at"]: r["created_at"] = r["created_at"].isoformat()

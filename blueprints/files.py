@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, request as flask_request
 from core.auth import admin_required, moderator_required, current_user_id, login_required
 from core import modlog
 from core.db import get_db, q, qq, table_exists
-from core.storage_api import StorageError, get_storage
+from core.storage_api import StorageError, get_storage, is_service_path
 from core.files_api import TrashError, trash_file, get_file, local_path
 from core.storage import get_storage_mode, local_file_path
 
@@ -116,6 +116,10 @@ def api_download_tags_get(download_id):
     """Теги конкретного файлу."""
     try:
         db   = get_db()
+        from core.access import path_hidden
+        f = get_file(download_id, db)
+        if not f or path_hidden(f["rel_path"]):
+            return jsonify({"error": "not found"}), 404
         rows = qq(db, """
             SELECT t.id, t.name, t.category
             FROM tags t
@@ -193,12 +197,16 @@ def api_recent():
     якщо ні — таблиці немає, і в полях буде None. Саме тому приєднання
     умовне: ядро мусить працювати без застосунку.
     """
-    limit = min(int(flask_request.args.get("limit", 50)), 500)
+    limit = max(1, min(flask_request.args.get("limit", 50, type=int), 500))
+    from core.access import path_hidden, viewer_hidden
+    hidden = viewer_hidden()
+    # сховані теки відсіюємо після вибірки: беремо із запасом, щоб список не спорожнів
+    fetch = limit if not hidden else 5000
     db = get_db()
     try:
         if table_exists(db, "furry_posts"):
             rows = qq(db, """
-                SELECT f.id, f.name AS filename, f.ext AS file_ext, f.size_bytes,
+                SELECT f.id, f.rel_path, f.name AS filename, f.ext AS file_ext, f.size_bytes,
                        f.created_at AS downloaded_at,
                        fp.post_id, fp.source, fp.post_url, fp.page_num,
                        a.artist_name
@@ -207,18 +215,20 @@ def api_recent():
                 LEFT JOIN artists a      ON a.id       = fp.artist_id
                 ORDER BY f.created_at DESC, f.id DESC
                 LIMIT %s
-            """, (limit,))
+            """, (fetch,))
         else:
             rows = qq(db, """
-                SELECT f.id, f.name AS filename, f.ext AS file_ext, f.size_bytes,
+                SELECT f.id, f.rel_path, f.name AS filename, f.ext AS file_ext, f.size_bytes,
                        f.created_at AS downloaded_at,
                        NULL AS post_id, NULL AS source, NULL AS post_url,
                        NULL AS page_num, NULL AS artist_name
                 FROM files f
                 ORDER BY f.created_at DESC, f.id DESC
                 LIMIT %s
-            """, (limit,))
+            """, (fetch,))
+        rows = [r for r in rows if not is_service_path(r["rel_path"]) and not path_hidden(r["rel_path"], hidden)][:limit]
         for r in rows:
+            r.pop("rel_path", None)
             if r.get("downloaded_at"):
                 r["downloaded_at"] = r["downloaded_at"].isoformat()
         return jsonify(rows)
