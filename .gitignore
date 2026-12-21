@@ -5,3 +5,5 @@ VERSION.json
 archiver_config.json
 pending_review/
 temp_downloads/
+.pytest_cache/
+.ruff_cache/
