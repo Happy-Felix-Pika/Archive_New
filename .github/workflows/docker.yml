@@ -4,13 +4,47 @@ on:
   push:
     branches: [main, dev]      # dev — тестова збірка (тег :dev), main — основна (:latest)
     tags: ["v*.*.*"]
+  pull_request:                # на PR — лише перевірки, без публікації
   workflow_dispatch:
 
 env:
   IMAGE_NAME: happypika/furry-archiver        # ← заміни на свій логін і назву
 
 jobs:
+  # Перевірки: чиста база + справжній запущений архів + браузер (tests/).
+  # Не пройшли — образ не публікується, :latest лишається попереднім.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"          # як у Dockerfile
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            tests/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install -r requirements.txt -r tests/requirements.txt
+      - run: playwright install --with-deps chromium
+      - run: pytest tests -v
+        env:
+          TEST_DB_USER: root
+          TEST_DB_PASSWORD: ci
+
   build:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

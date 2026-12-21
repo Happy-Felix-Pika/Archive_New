@@ -47,6 +47,7 @@ _view_cache: dict = {}          # (viewer, rules_ver) -> (set hidden, ts, reason
 _extra: dict = {}               # назва групи фактів -> (дані, ts)
 _folders = {"at": 0.0, "list": []}
 _boot = {"done": False}
+_sync_lock = threading.Lock()
 _locks: dict = {}
 
 VIEW_TTL = 60
@@ -145,6 +146,33 @@ def top_folders() -> list:
     return names
 
 
+def _sync_folders():
+    """З'явилась нова тека (архіватор, завантаження, вручну) — врахувати одразу.
+
+    Факти живуть 10 хв, і тека, якої в них ще немає, не потрапляла до
+    схованих: щойно доданого автора якийсь час бачили всі. Нова тека змінює
+    час кореня сховища — один дешевий stat на запит, а перерахунок лише коли
+    справді є щось нове."""
+    from core.storage import get_local_root
+    try:
+        mtime = os.stat(get_local_root()).st_mtime_ns
+    except OSError:
+        return
+    if _folders.get("mtime") == mtime:
+        return
+    with _sync_lock:
+        if _folders.get("mtime") == mtime:
+            return
+        _folders["at"] = 0
+        names = set(top_folders())
+        hit = _extra.get("facts")
+        if hit is not None and names - set(hit[0]):
+            _run("facts", _compute_facts)
+            with _lock:
+                _view_cache.clear()
+        _folders["mtime"] = mtime
+
+
 # ── факти про теки ────────────────────────────────────────────────────
 
 def _base_facts(db) -> dict:
@@ -207,6 +235,8 @@ def _compute_facts() -> dict:
         f = dict(base.get(name) or {"kind": "other", "artist_id": None, "artist_name": "", "aliases": [],
                                     "auto_update": False, "works": 0, "sources": set(), "last_dl": None,
                                     "has_pools": False})
+        if f["kind"] == "other" and name.startswith("@"):
+            f.update(kind="artist", artist_name=name[1:])   # теку вже створено, запис автора — ось-ось
         f["name"] = name
         if f["kind"] == "other" or not f.get("last_dl"):
             try:
@@ -507,6 +537,7 @@ def hidden_for_user(uid) -> set:
     if not uid:
         return set(top_folders())
     bootstrap()
+    _sync_folders()
     key = ("u", int(uid), _version["rules"])
     hit = _view_cache.get(key)
     if hit and time.time() - hit[1] < VIEW_TTL:
@@ -531,6 +562,7 @@ def hidden_for_key(key_id, legacy_hidden: set) -> set:
     rules = [r for r in load_rules() if r["enabled"] and _mentions_key(r["cond"], int(key_id))]
     if not rules:
         return legacy_hidden
+    _sync_folders()
     key = ("k", int(key_id), _version["rules"])
     hit = _view_cache.get(key)
     if hit and time.time() - hit[1] < VIEW_TTL:

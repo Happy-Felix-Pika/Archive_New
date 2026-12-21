@@ -1083,3 +1083,8 @@ keys.view / manage, archives.manage, orphans.view / manage, trash.purge, modlog.
 **Сховані теки.** Ендпоінт, що віддає щось про файл або автора, має звіритись із правилами
 доступу: `from core.access import viewer_hidden, path_hidden, artist_hidden`
 (`path_hidden(rel_path)`, `artist_hidden(artist_id)`), інакше схована тека «протікає» назвами.
+
+**Автоперевірки** (`tests/`, запускає GitHub Actions на кожен PR і перед кожною збіркою; не
+пройшли — образ не публікується). Локально: `pip install -r tests/requirements.txt`, потім
+`TEST_DB_USER=... TEST_DB_PASSWORD=... pytest tests` (потрібен MariaDB і вільний порт 5000).
+Нове право, ендпоінт із назвами файлів чи авторів — додай рядок у `tests/test_access.py`.

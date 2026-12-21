@@ -128,6 +128,8 @@ def api_users_set_role(user_id):
         cur.execute("UPDATE users SET role=%s, is_admin=%s WHERE id=%s",
                     (role, 1 if role == "admin" else 0, user_id))
     db.commit()
+    from core.access import bump
+    bump()          # інша роль — інші видимі теки, одразу
     return jsonify({"ok": True, "role": role})
 
 
