@@ -49,6 +49,9 @@ def app_static(app_id, filename):
     """
     if app_id not in manager.apps:
         return jsonify({"error": "Немає такого застосунку"}), 404
+    # серверний код назовні не віддаємо — браузеру він не потрібен
+    if filename.endswith((".py", ".pyc", ".sql")) or filename.replace("\\", "/").startswith("backend/"):
+        return jsonify({"error": "not found"}), 404
     return send_from_directory(manager.app_dir(app_id), filename)
 
 

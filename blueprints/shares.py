@@ -54,7 +54,7 @@ def _hidden_top(rel: str) -> bool:
         top = rel.split("/", 1)[0]
         return "/" in rel and top in get_hidden_catalog_folders(current_user_id())
     except Exception:
-        return False
+        return True         # не змогли перевірити — не ділимось
 
 
 def _out(r) -> dict:
@@ -73,13 +73,13 @@ def api_share_create():
     if d.get("pool_id"):
         db = get_db()
         try:
-            p = q(db, """SELECT p.id, p.name, a.artist_name FROM furry_pools p
+            p = q(db, """SELECT p.id, p.name, a.artist_name, a.folder_name FROM furry_pools p
                          JOIN artists a ON a.id = p.artist_id WHERE p.id=%s""", (int(d["pool_id"]),))
         except Exception:
             p = None
         finally:
             db.close()
-        if not p:
+        if not p or _hidden_top(p["folder_name"] + "/x"):
             return jsonify({"error": "Пул не знайдено"}), 404
         kind, rel, fid, pool_id = "pool", f"{p['artist_name']} · {p['name']}", None, p["id"]
     elif d.get("file_id"):

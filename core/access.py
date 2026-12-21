@@ -568,3 +568,34 @@ def view_as_key(key_id, legacy_hidden: set) -> list:
         else:
             out.append({"folder": n, "visible": True, "reason": "жодне правило не згадує цей ключ — видно все"})
     return out
+
+
+# ── для ендпоінтів, що віддають щось про файли й авторів ─────────────────
+
+def viewer_hidden() -> set:
+    """Теки, яких не бачить той, хто зараз звертається. Помилка — ховаємо все."""
+    from flask import session
+    uid = session.get("user_id")
+    if not uid:
+        return set(top_folders())
+    try:
+        return hidden_for_user(uid)
+    except Exception as e:
+        print(f"  ⚠ Правила доступу: {e}")
+        return set(top_folders())
+
+
+def path_hidden(rel_path, hidden: set | None = None) -> bool:
+    rel = rel_path or ""
+    hidden = viewer_hidden() if hidden is None else hidden
+    return "/" in rel and rel.split("/", 1)[0] in hidden
+
+
+def artist_hidden(artist_id, db=None) -> bool:
+    """Чи схована від того, хто звертається, тека цього автора."""
+    hidden = viewer_hidden()
+    if not hidden:
+        return False
+    db = db or get_db()
+    row = q(db, "SELECT folder_name FROM artists WHERE id=%s", (artist_id,))
+    return bool(row and row["folder_name"] in hidden)

@@ -5,8 +5,8 @@ import os
 import time
 
 from flask import Flask, jsonify, request as flask_request, send_from_directory, session
-from flask_cors import CORS
 
+from core.auth import check_session
 from core.paths import _get_or_create_secret_key
 
 # Корінь проєкту — тека, де лежить main.py (на рівень вище за core/).
@@ -78,7 +78,24 @@ def create_app() -> Flask:
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,  # 30 днів
     )
-    CORS(app, supports_credentials=True)
+
+    # Сторонні сайти до API не пускаємо: інтерфейс і API — одна адреса, а
+    # підключені архіви ходять сервер до сервера. Раніше CORS дозволяв
+    # читати відповіді з кукою будь-якій сторінці.
+
+    @app.after_request
+    def _no_active_content(resp):
+        """Файл з архіву (html, svg, xml), відкритий напряму, — лише документ:
+        без цього скрипт у завантаженому файлі виконувався б від імені того,
+        хто його відкрив. На <img> з svg не впливає."""
+        p = flask_request.path
+        if (p.startswith("/api/") or p.startswith("/s/") and p.endswith("/raw")) and \
+                (resp.mimetype or "") in ("text/html", "application/xhtml+xml", "image/svg+xml",
+                                          "text/xml", "application/xml"):
+            resp.headers["Content-Security-Policy"] = "sandbox"
+        if p.startswith(("/api/", "/s/")):
+            resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return resp
 
     # Повільні запити — у лог, щоб було видно, що саме гальмує
     # (SSE-потік логів живе довго за задумом — його не рахуємо).
@@ -100,6 +117,8 @@ def create_app() -> Flask:
         path = flask_request.path
         if not path.startswith("/api/"):
             return None  # статика, /, тощо — не чіпаємо
+        if not path.startswith("/api/external-access/"):
+            check_session()     # видалений користувач або старий пароль — сесії більше немає
         if path in _PUBLIC_PATHS:
             return None
         if path.startswith("/api/external-access/"):

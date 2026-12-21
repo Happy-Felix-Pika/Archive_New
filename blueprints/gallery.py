@@ -379,6 +379,8 @@ def api_gallery_ids():
     tag_ids      = flask_request.args.getlist("tag_id")       # показати тільки ці
     hide_tag_ids = flask_request.args.getlist("hide_tag_id")  # виключити ці
     favorites_only = flask_request.args.get("favorites", "") == "1"
+    if (artist_id and artist_id != "fav" and not str(artist_id).isdigit()) or any(not str(t).isdigit() for t in tag_ids + hide_tag_ids):
+        return jsonify({"error": "Некоректний фільтр", "ids": []}), 400
     resp = _gallery_ids_query(f, artist_id, subfolder, tag_ids, hide_tag_ids, favorites_only, current_user_id())
     hidden = _viewer_hidden()
     if hidden:

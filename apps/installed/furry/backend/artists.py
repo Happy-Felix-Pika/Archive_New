@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request as flask_request
 from .pools import _invalidate_pools_cache
 from . import poolstore
 from blueprints.tags import _invalidate_tags_cache
+from core.access import artist_hidden
 from core.auth import admin_required, moderator_required, login_required, current_user_id
 from core import modlog
 from core.db import get_db, q, qq
@@ -305,6 +306,8 @@ def api_artists_merge_log(artist_id):
     самий арт, лишили тільки один'."""
     try:
         db   = get_db()
+        if artist_hidden(artist_id, db):
+            return jsonify([])
         rows = qq(db, """
             SELECT kept_post_id, kept_filename, removed_post_id, removed_filename, hamming_distance, created_at
             FROM merge_duplicate_log WHERE artist_id=%s ORDER BY created_at DESC
@@ -371,6 +374,8 @@ def _alias_rows(db, artist_id):
 def api_artist_aliases(artist_id):
     db = get_db()
     try:
+        if artist_hidden(artist_id, db):
+            return jsonify([])
         return jsonify(list(_alias_rows(db, artist_id)))
     finally:
         db.close()
@@ -448,7 +453,7 @@ def api_artists_check_name():
             """, (name,))
             row = arow
         db.close()
-        if row:
+        if row and not artist_hidden(row["id"]):
             return jsonify({"exists": True, "artist_id": row["id"], "artist_name": row["artist_name"], "folder_name": row["folder_name"]})
         return jsonify({"exists": False})
     except Exception as e:
@@ -472,6 +477,8 @@ def api_artist_pool_editor(artist_id):
     subfolder = flask_request.args.get("subfolder", "")
     try:
         db = get_db()
+        if artist_hidden(artist_id, db):
+            return jsonify([])
         if subfolder:
             # сторінки пулу: і з його теки, і привʼязані з інших пулів
             with db.cursor() as cur:
@@ -502,6 +509,8 @@ def api_artist_pool_names(artist_id):
     """Список назв усіх pool цього автора — для вибору в редакторі."""
     try:
         db   = get_db()
+        if artist_hidden(artist_id, db):
+            return jsonify([])
         rows = qq(db, "SELECT name FROM furry_pools WHERE artist_id=%s ORDER BY name", (artist_id,))
         db.close()
         return jsonify([r["name"] for r in rows])

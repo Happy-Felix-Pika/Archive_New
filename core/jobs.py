@@ -276,6 +276,8 @@ def _run_one_inner(row: dict):
             return                    # статус уже 'cancelled', не перетираємо
         finish_job(job_id, result if isinstance(result, dict) else None)
     except Exception as e:
+        if (get_job(job_id) or {}).get("status") == "cancelled":
+            return                    # зупинили самі — це не збій
         print(f"  ⚠ Задача {job_id} ({job_type}) впала: {e}")
         traceback.print_exc()
         fail_job(job_id, f"{type(e).__name__}: {e}")

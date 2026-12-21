@@ -3,6 +3,8 @@ from core.config import load_config, save_config
 from core.db import get_db, q
 
 
+import hashlib
+import time
 from functools import wraps
 
 from flask import jsonify, session
@@ -62,6 +64,63 @@ def admin_required(f):
             return jsonify({"error": "Потрібні права адміністратора"}), 403
         return f(*args, **kwargs)
     return wrapper
+
+
+# ── Чи ще дійсна сесія ───────────────────────────────────────────────────
+#
+# Сесія — підписана кука на 30 днів, сервер її не «пам'ятає». Тому видалений
+# користувач лишався всередині, а зміна пароля не виганяла того, хто вже
+# увійшов зі старим. У сесії тримаємо відбиток пароля й звіряємо з базою.
+
+_sess_cache: dict = {}          # uid -> (відбиток | None, час)
+_SESS_TTL = 20
+
+
+def _pw_mark(password_hash: str) -> str:
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
+def _user_mark(uid):
+    hit = _sess_cache.get(uid)
+    if hit and time.time() - hit[1] < _SESS_TTL:
+        return hit[0]
+    db = get_db()
+    row = q(db, "SELECT password_hash FROM users WHERE id=%s", (uid,))
+    db.close()
+    mark = _pw_mark(row["password_hash"]) if row else None
+    _sess_cache[uid] = (mark, time.time())
+    return mark
+
+
+def forget_session_cache(uid=None):
+    """Користувача видалили або змінили йому пароль — звірити одразу."""
+    _sess_cache.pop(uid, None) if uid is not None else _sess_cache.clear()
+
+
+def start_session(uid: int):
+    """Увійти: нова сесія, прив'язана до поточного пароля."""
+    session.clear()
+    session.permanent = True
+    session["user_id"] = uid
+    forget_session_cache(uid)
+    session["pw"] = _user_mark(uid)
+
+
+def check_session():
+    """Перед кожним запитом до API: недійсну сесію — очистити."""
+    uid = session.get("user_id")
+    if not uid:
+        return
+    try:
+        mark = _user_mark(uid)
+    except Exception:
+        return                      # база не відповідає — це вирішать самі ендпоінти
+    if mark is None:
+        session.clear()
+    elif "pw" not in session:
+        session["pw"] = mark        # увійшов до цього оновлення — не виганяємо
+    elif session["pw"] != mark:
+        session.clear()
 
 
 # ── Ролі ──────────────────────────────────────────────────────────────────

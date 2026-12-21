@@ -48,7 +48,14 @@ def api_stats():
         {"id": "...", "title": {...}, "rows": [{"label":..,"value":..}, ...]}
     """
     try:
-        return jsonify(overview_cache.get())
+        data = overview_cache.get()
+        from core.access import viewer_hidden
+        hidden = viewer_hidden()
+        if hidden and isinstance(data, dict):
+            # підрахунок спільний на всіх — рядки схованих тек прибираємо тут
+            data = {**data, "blocks": [{**b, "rows": [r for r in b.get("rows") or [] if r.get("folder") not in hidden]}
+                                       for b in data.get("blocks") or []]}
+        return jsonify(data)
     except Exception as e:
         return jsonify({"db_status": "offline", "error": str(e),
                         "db_total": 0, "db_last24h": 0, "formats": [], "cards": [], "blocks": []})

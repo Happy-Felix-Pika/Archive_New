@@ -1,13 +1,13 @@
 """Авторизація, користувачі, коди допуску, налаштування БД"""
 
-import json, os, secrets
+import json, os, secrets, time
 
 import pymysql, pymysql.cursors
 from flask import Blueprint, jsonify, request as flask_request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
-from core.auth import admin_required, any_users_exist, current_user, get_user_settings, merge_user_settings
+from core.auth import admin_required, any_users_exist, current_user, get_user_settings, merge_user_settings, start_session
 from core.config import load_config, save_config
 from core.permissions import perm_required
 from core.db import get_db, q, qq
@@ -61,18 +61,51 @@ def api_auth_register():
             """, (email, pwd_hash, name, 1 if is_first else 0, 1 if not is_first else 0))
             user_id = cur.lastrowid
             if code_row:
+                # умова тут, а не лише в перевірці вище: інакше кілька одночасних
+                # реєстрацій встигали пройти за одним кодом
                 cur.execute("""
-                    UPDATE access_codes SET used_by=%s, used_at=NOW() WHERE id=%s
+                    UPDATE access_codes SET used_by=%s, used_at=NOW()
+                    WHERE id=%s AND used_by IS NULL AND is_revoked=0
                 """, (user_id, code_row["id"]))
+                if cur.rowcount == 0:
+                    db.rollback()
+                    db.close()
+                    return jsonify({"error": "Невірний або вже використаний код допуску"}), 403
         db.commit()
         db.close()
 
-        session.permanent = True
-        session["user_id"] = user_id
+        start_session(user_id)
         return jsonify({"ok": True, "user_id": user_id, "is_admin": is_first,
                         "setup_done": not is_first})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+# ── підбір пароля: 30 промахів за 5 хв з однієї адреси на один акаунт — пауза.
+# Поріг не менший, бо за Docker без проксі всі приходять з однієї адреси, і
+# чужі промахи не мають легко замкнути вхід власнику.
+_fails: dict = {}
+_FAIL_MAX, _FAIL_WINDOW = 30, 300
+
+
+def _fail_key(email):
+    from core.net import client_ip
+    return (client_ip(), email)
+
+
+def _login_blocked(email) -> bool:
+    now = time.time()
+    recent = [t for t in _fails.get(_fail_key(email), []) if now - t < _FAIL_WINDOW]
+    return len(recent) >= _FAIL_MAX
+
+
+def _login_failed(email):
+    now = time.time()
+    k = _fail_key(email)
+    _fails[k] = [t for t in _fails.get(k, []) if now - t < _FAIL_WINDOW] + [now]
+    if len(_fails) > 2000:
+        for x in [x for x, ts in list(_fails.items()) if now - ts[-1] >= _FAIL_WINDOW]:
+            _fails.pop(x, None)
 
 
 @bp.route("/api/auth/login", methods=["POST"])
@@ -83,12 +116,15 @@ def api_auth_login():
 
     if not email or not pwd:
         return jsonify({"error": "Вкажіть email і пароль"}), 400
+    if _login_blocked(email):
+        return jsonify({"error": "Забагато невдалих спроб. Зачекай 5 хвилин і спробуй ще раз"}), 429
 
     try:
         db   = get_db()
         user = q(db, "SELECT id, email, display_name, password_hash, is_admin, setup_done, role FROM users WHERE email=%s", (email,))
         if not user or not check_password_hash(user["password_hash"], pwd):
             db.close()
+            _login_failed(email)
             return jsonify({"error": "Невірний email або пароль"}), 401
 
         with db.cursor() as cur:
@@ -96,8 +132,8 @@ def api_auth_login():
         db.commit()
         db.close()
 
-        session.permanent = True
-        session["user_id"] = user["id"]
+        _fails.pop(_fail_key(email), None)
+        start_session(user["id"])
         return jsonify({"ok": True, "user_id": user["id"],
                         "email": user["email"], "display_name": user["display_name"],
                         "is_admin": bool(user["is_admin"]),
