@@ -114,3 +114,21 @@ def test_tags_go_from_frequent_to_rare(admin):
     assert n == sorted(n, reverse=True)
     names = [t["name"] for t in admin.get(f"/api/gallery/meta/{ids[0]}").json()["tags"]]
     assert names.index("zz_often") < names.index("aa_rare")
+
+
+def test_lists_come_in_parts(admin):
+    full = admin.get("/api/tags").json()
+    assert admin.get("/api/tags?limit=2").json() == full[:2]
+    assert admin.get("/api/tags?limit=2&offset=1").json() == full[1:3]
+    assert [t["name"] for t in admin.get("/api/tags?name=" + full[0]["name"].upper()).json()] == [full[0]["name"]]
+    assert all(full[0]["name"] in t["name"] for t in admin.get("/api/tags?q=" + full[0]["name"]).json())
+    names = {a["artist_name"] for a in admin.get("/api/artists").json()}
+    assert names <= {a["artist_name"] for a in admin.get("/api/artists/brief").json()}
+
+
+def test_saved_artists_survive_restart():
+    sys.path.insert(0, ROOT)
+    from array import array
+    from apps.installed.furry.backend.artists import _pack_artists, _unpack_artists
+    d = {"views": {"all": [{"id": 1}]}, "file_artist": array("i", [0, 5, 7])}
+    assert _unpack_artists(json.loads(json.dumps(_pack_artists(d)))) == d

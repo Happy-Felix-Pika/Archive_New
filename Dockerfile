@@ -11,6 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Ruffle — програвач Flash; версія та сама, що в static/flash.js
+ARG RUFFLE=0.8.0
+ADD https://registry.npmjs.org/@ruffle-rs/ruffle/-/ruffle-${RUFFLE}.tgz /tmp/ruffle.tgz
+RUN mkdir -p static/ruffle && tar xzf /tmp/ruffle.tgz -C static/ruffle --strip-components=1 --no-same-owner \
+    && rm -f /tmp/ruffle.tgz static/ruffle/*.map
+
 # ядро
 COPY main.py furry_archiver.py migrate_production.py ./
 COPY core/        ./core/

@@ -1675,6 +1675,10 @@ async function galLoadArtists(filter) {
   } catch {}
 }
 
+// Тисячі рядків у випадайці малюються секундами — показуємо початок, решту знаходить пошук
+const LIST_MAX = 400;
+const listMoreHint = n => n > LIST_MAX ? `<div style="padding:8px;color:var(--muted);font-size:12px">Показано перші ${LIST_MAX} із ${n} — решту знайде пошук</div>` : '';
+
 function galRenderArtistList(search) {
   const list = document.getElementById('gal-artist-list');
   if (!list) return;
@@ -1691,14 +1695,14 @@ function galRenderArtistList(search) {
     <span>${t('gal.allartists.plain')}</span><span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(totalFiles)}</span>
   </div>` + (favs.length ? `<div class="artist-opt fav-all ${_galSelectedArtistId==='fav'?'active':''}" data-artist-id="fav" data-artist-label="♥ Улюблені автори">
     <span>♥ Улюблені автори <span class="muted">(${favs.length})</span></span><span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(favFiles)}</span>
-  </div>` : '') + filtered.map(a => `
+  </div>` : '') + filtered.slice(0, LIST_MAX).map(a => `
     <div class="artist-opt ${String(_galSelectedArtistId)===String(a.id)?'active':''}${a.is_fav ? ' is-fav' : ''}${_galHideArtists.has(String(a.id)) ? ' is-hidden' : ''}" data-artist-id="${a.id}" data-artist-label="${esc(a.artist_name)}">
       <span>${favArtistHeart(a.is_fav, `data-fav-artist="${a.id}"`)} ${esc(a.artist_name)}</span>
       <span style="display:flex;align-items:center;gap:6px">
         <span style="color:var(--muted);font-size:11px;font-family:var(--mono)">${fmt(a.total_files)}</span>
         ${_galSource === 'local' ? `<span class="artist-hide-btn" data-hide-artist="${a.id}" title="${_galHideArtists.has(String(a.id)) ? 'Повернути в загальну видачу' : 'Сховати з загальної видачі'}">🚫</span>` : ''}
       </span>
-    </div>`).join('');
+    </div>`).join('') + listMoreHint(filtered.length);
 }
 document.getElementById('gal-artist-list')?.addEventListener('click', e => {
   const hide = e.target.closest('[data-hide-artist]');
@@ -1802,14 +1806,14 @@ function galRenderPoolList(search) {
       <div class="pool-card-title">${t('gal.allpools.plain')}</div>
       <div class="pool-card-sub">${fmt(totalFiles)} ${t('gal.pagesword')}</div>
     </div>
-  </div>` + filtered.map(p => `
+  </div>` + filtered.slice(0, LIST_MAX).map(p => `
     <div class="pool-card ${_galSelectedPool===p.name && (!showArtist || _galSelectedArtistId==p.artist_id)?'active':''}" data-pool="${esc(p.name)}" data-artist-id="${p.artist_id}" data-artist-name="${esc(p.artist_name||'')}">
       <i class="pool-card-icon">📖</i>
       <div class="pool-card-body">
         <div class="pool-card-title">${esc(p.name)}</div>
         <div class="pool-card-sub">${fmt(p.cnt)} ${t('gal.pagesword')}${showArtist ? ` · ${esc(p.artist_name)}` : ''}</div>
       </div>
-    </div>`).join('');
+    </div>`).join('') + listMoreHint(filtered.length);
 }
 document.getElementById('gal-pool-list')?.addEventListener('click', e => {
   const box = e.target.closest('[data-pool]');
@@ -2460,25 +2464,8 @@ async function galleryShow(idx) {
     <div class="gallery-nav next" onclick="galleryGo(1)"  style="position:absolute;right:-64px;top:calc(50% - 60px)">›</div>
   </div>`;
   if ((d.tag_suggestions || []).length) galRefreshFileTags(id);   // показати пропозиції тегів
-  if (isFlash) {
-    try {
-      window.RufflePlayer = window.RufflePlayer || {};
-      const ruffle = window.RufflePlayer.newest();
-      const player = ruffle.createPlayer();
-      player.style.width = '100%';
-      player.style.height = '100%';
-      const container = document.getElementById('ruffle-container');
-      if (container) {
-        container.appendChild(player);
-        // Ruffle читає байти файлу через JS (не просто рендерить, як
-        // <img>/<video>) — тому потребує CORS. Тому примусово через наш сервер
-        player.load(d.stream_url);
-      }
-    } catch (e) {
-      const container = document.getElementById('ruffle-container');
-      if (container) container.innerHTML = `<span style="color:var(--muted);font-size:13px">Ruffle не завантажився: ${esc(String(e.message||e))}</span>`;
-    }
-  }
+  // Ruffle читає файл через JS, тому лише через наш сервер (CORS)
+  if (isFlash) playFlash(document.getElementById('ruffle-container'), d.stream_url);
   if (!isVideo && !isFlash) {
     const bd = document.getElementById('gal-backdrop');
     if (bd) {
@@ -5249,23 +5236,7 @@ function liveShowItem(idx) {
     <div class="gallery-nav prev" onclick="liveGo(-1)" style="position:absolute;left:-64px;top:calc(50% - 60px)">‹</div>
     <div class="gallery-nav next" onclick="liveGo(1)"  style="position:absolute;right:-64px;top:calc(50% - 60px)">›</div>
   </div>`;
-  if (r.is_flash) {
-    try {
-      window.RufflePlayer = window.RufflePlayer || {};
-      const ruffle = window.RufflePlayer.newest();
-      const player = ruffle.createPlayer();
-      player.style.width = '100%';
-      player.style.height = '100%';
-      const container = document.getElementById('ruffle-container-live');
-      if (container) {
-        container.appendChild(player);
-        player.load(url);  // той самий проксі — CORS-безпечно, той самий домен
-      }
-    } catch (e) {
-      const container = document.getElementById('ruffle-container-live');
-      if (container) container.innerHTML = `<span style="color:var(--muted);font-size:13px">Ruffle не завантажився: ${esc(String(e.message||e))}</span>`;
-    }
-  }
+  if (r.is_flash) playFlash(document.getElementById('ruffle-container-live'), url);
   if (!r.is_video && !r.is_flash) {
     const bd = document.getElementById('live-backdrop');
     if (bd) {
