@@ -493,6 +493,7 @@ def api_gallery_meta(download_id):
             WHERE dt.download_id=%s ORDER BY t.name
         """, (download_id,))
 
+        from blueprints.tags import sort_by_usage
         mime = mimetypes.guess_type(row["filename"])[0] or "application/octet-stream"
         data = {
             "id":          download_id,
@@ -506,7 +507,7 @@ def api_gallery_meta(download_id):
             "mime":        mime,
             "is_video":    mime.startswith("video/"),
             "stream_url":  f"/api/gallery/stream/{download_id}",
-            "tags":        list(tags),
+            "tags":        sort_by_usage(tags),
         }
         # Невирішені пропозиції тегів: користувач бачить свої, модератор — усі
         try:

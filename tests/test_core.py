@@ -90,3 +90,27 @@ def test_log_stream_two_listeners(admin):
             raise AssertionError("рядок не дійшов")
         s.close()
     admin.post("/api/stop")
+
+
+def test_tags_go_from_frequent_to_rare(admin):
+    import time
+    ids = []
+    for i in range(3):
+        assert admin.post("/api/upload", files={"file": (f"ts{i}.png", picture(f"ts{i}"), "image/png")}, data={"artist_name": "tagsort"}).ok
+        ids.append(max(int(x) for x in admin.get("/api/gallery/ids").json()["ids"]))
+    # рідкісний персонаж не має стояти вище частого загального тегу
+    admin.post("/api/tags", json={"name": "aa_rare", "category": "character"})
+    admin.post("/api/tags", json={"name": "zz_often", "category": "general"})
+    for i in ids:
+        assert admin.post(f"/api/download/{i}/tags/add", json={"name": "zz_often"}).ok
+    assert admin.post(f"/api/download/{ids[0]}/tags/add", json={"name": "aa_rare"}).ok
+    for _ in range(40):
+        tags = admin.get("/api/tags").json()
+        counts = {t["name"]: t["usage_count"] for t in tags} if isinstance(tags, list) else {}
+        if counts.get("zz_often") == 3 and counts.get("aa_rare") == 1:
+            break
+        time.sleep(0.5)
+    n = [t["usage_count"] for t in tags]
+    assert n == sorted(n, reverse=True)
+    names = [t["name"] for t in admin.get(f"/api/gallery/meta/{ids[0]}").json()["tags"]]
+    assert names.index("zz_often") < names.index("aa_rare")

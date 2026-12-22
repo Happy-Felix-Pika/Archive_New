@@ -14,9 +14,6 @@ bp = Blueprint("tags", __name__)
 
 # ── Tags API ──────────────────────────────────────────────────────────────
 
-_CAT_ORDER = {"character": 0, "species": 1, "general": 2, "other": 3}
-
-
 def _compute_tags(db):
     """Два прості запити замість JOIN + GROUP BY + сортування в базі: лічильники
     — прохід лише по індексу tag_id, назви — маленька таблиця tags; зводимо
@@ -28,7 +25,9 @@ def _compute_tags(db):
         cur.execute("SELECT id, name, category FROM tags")
         rows = [{"id": i, "name": n, "category": c, "usage_count": int(counts.get(i, 0))}
                 for i, n, c in cur.fetchall()]
-    rows.sort(key=lambda r: (_CAT_ORDER.get(r["category"], 9), -r["usage_count"], r["name"]))
+    # від найчастіших до рідкісних, без поділу на категорії: список фільтра
+    # показує лише початок, і рідкісні персонажі витісняли з нього часті теги
+    rows.sort(key=lambda r: (-r["usage_count"], r["name"]))
     return rows
 
 
@@ -36,6 +35,19 @@ def _compute_tags(db):
 # persist — після перезапуску (оновлення контейнера) теги є одразу, а не
 # через хвилину-дві, поки на великому архіві рахується перший список
 tags_cache = WarmCache("tags", _compute_tags, interval=600, persist=True)
+
+
+_usage = {"src": None, "map": {}}
+
+
+def sort_by_usage(tags):
+    """Теги одного файлу: від найчастіших в архіві до рідкісних (за готовим списком, без запитів)."""
+    src = tags_cache.peek()      # не get(): відкриття арту не має чекати на перерахунок
+    if src is not None and src is not _usage["src"]:
+        _usage.update(map={t["id"]: t["usage_count"] for t in src}, src=src)
+    m = _usage["map"]
+    return sorted(({**t, "usage_count": m.get(t["id"], 0)} for t in tags),
+                  key=lambda t: (-t["usage_count"], t["name"]))
 
 
 def _invalidate_tags_cache():
