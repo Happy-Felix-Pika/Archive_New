@@ -1525,7 +1525,7 @@
       { k: 'tile', label: 'Розмір плитки, px (0 — з теми)', type: 'number', def: 0 },
       { k: 'tbSource', label: 'Панель: вибір бібліотеки (своя / підключені)', type: 'bool', def: false },
       { k: 'tbView', label: 'Панель: плитки / список, сортування, пошук', type: 'bool', def: false },
-      { k: 'tbFavs', label: 'Панель: ★ улюблені теки', type: 'bool', def: false },
+      { k: 'tbFavs', label: 'Панель: улюблене (★ теки, ♥ автори)', type: 'bool', def: false },
       { k: 'tbManage', label: 'Керування (модератори): нова тека, виділення, перенести, видалити, завантажити сюди', type: 'bool', def: false },
       { k: 'tbShare', label: 'Поділитися текою / мої посилання', type: 'bool', def: false },
       { k: 'tbExclude', label: 'Виключати теки зі сканування (адмін)', type: 'bool', def: false },
@@ -1565,14 +1565,31 @@
         const local = S.source === 'local';
         let archives = [];
         if (p.tbSource) archives = await RT.cached('ext-archives', () => RT.api('/api/external-archives')).catch(() => []);
-        let favs = [];
-        if (p.tbFavs) favs = await RT.api('/api/fav-folders').catch(() => []);
+        // улюблене — те саме, що в стандартному: ★ теки + ♥ автори (їхні теки в корені своєї бібліотеки)
+        let favs = [], favErr = '';
+        const hearts = new Set();
+        if (p.tbFavs) {
+          const [ff, fa] = await Promise.all([
+            RT.api('/api/fav-folders').catch(e => { favErr = e.message; return []; }),
+            RT.hasApp('furry') ? RT.api('/api/favorite-artists').catch(e => { favErr = e.message; return []; }) : [],
+          ]);
+          (Array.isArray(fa) ? fa : []).forEach(a => { if (a.folder_name) hearts.add(a.folder_name); });
+          favs = Array.isArray(ff) ? ff : [];
+          const starred = new Set(favs.filter(x => (x.source || 'local') === 'local').map(x => x.rel_path));
+          favs = favs.concat([...hearts].filter(h => !starred.has(h)).map(h => ({ source: 'local', rel_path: h, heart: true })));
+        }
         const rel = S.path.slice(root.length).replace(/^\//, ''), parts = rel ? rel.split('/') : [];
         let acc = root;
         const crumbs = p.crumbs ? `<div class="uirt-crumbs"><a data-go="${esc(root)}">🏠 ${esc(root || 'Архів')}</a>` +
           parts.map(x => { acc = (acc ? acc + '/' : '') + x; return ` / <a data-go="${esc(acc)}">${esc(x)}</a>`; }).join('') + '</div>' : '';
         const favKey = x => (x.source || 'local') + ':' + (x.rel_path || x.path || '');
-        const favSet = new Set(favs.map(favKey));
+        const favSet = new Set(favs.filter(x => !x.heart).map(favKey));
+        const heartAt = n => local && !S.path && hearts.has(n);
+        const isFavDir = n => heartAt(n) || favSet.has(S.source + ':' + join(n));
+        if (p.tbFavs) d.sort((a, b) => isFavDir(b.name) - isFavDir(a.name));   // улюблені першими; решта — за назвою
+        const favMarks = n => !p.tbFavs ? '' : (local && !S.path && n.startsWith('@') && RT.hasApp('furry')
+          ? `<b data-fh="${esc(n)}" title="${heartAt(n) ? 'Улюблений автор — клік, щоб прибрати' : 'Зробити улюбленим автором'}" style="cursor:pointer">${heartAt(n) ? '♥' : '♡'}</b> ` : '')
+          + `<b data-ff="${esc(n)}" title="${favSet.has(S.source + ':' + join(n)) ? 'Улюблена тека — клік, щоб прибрати' : 'Додати теку в улюблені'}" style="cursor:pointer">${favSet.has(S.source + ':' + join(n)) ? '★' : '☆'}</b>`;
         const isFav = favSet.has(S.source + ':' + S.path);
         const tile = +p.tile ? `style="--tile:${+p.tile}px"` : '';
         const selMode = S.sel.size > 0;
@@ -1588,9 +1605,10 @@
             ${p.tbManage && mod && local ? `<button class="uirt-btn ghost" data-mk>＋ Тека</button><label class="uirt-btn ghost" style="cursor:pointer">⬆ Завантажити сюди<input type="file" multiple hidden data-up></label>
               <button class="uirt-btn ghost" data-all>Виділити все</button>` : ''}</div>
           ${p.tbFavs && S.showFavs ? `<div class="uirt-card" style="margin-bottom:10px"><b>★ Улюблені теки</b>
-            ${favs.length ? `<div class="uirt-grid" style="margin-top:8px">${favs.map((x, i) => `<div class="uirt-folder" data-fv="${i}"><span class="i">⭐</span>${esc((x.rel_path || '').split('/').pop() || x.rel_path)}
+            ${favs.length ? `<div class="uirt-grid" style="margin-top:8px">${favs.map((x, i) => `<div class="uirt-folder" data-fv="${i}"><span class="i">${x.heart ? '♥' : '⭐'}</span>${esc((x.rel_path || '').split('/').pop() || x.rel_path)}
               <span class="uirt-muted" style="font-size:.75em">${esc(x.source === 'local' || !x.source ? '' : '🔗 ' + (x.label || x.source))}${esc((x.rel_path || '').includes('/') ? ' ' + x.rel_path : '')}</span></div>`).join('')}</div>`
-              : '<div class="uirt-muted" style="margin-top:6px">Поки порожньо — натисни ☆ на теці</div>'}</div>` : ''}
+              : favErr ? '' : '<div class="uirt-muted" style="margin-top:6px">Поки порожньо — натисни ☆ на теці</div>'}
+            ${favErr ? `<div class="uirt-err">Не вдалося отримати улюблене: ${esc(favErr)}</div>` : ''}</div>` : ''}
           ${selMode ? `<div class="uirt-card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-color:var(--u-accent)">
             <b>Виділено: ${S.sel.size}</b><button class="uirt-btn" data-mv>↪ Перенести…</button><button class="uirt-btn" data-del style="background:#c0392b">🗑 Видалити</button>
             <button class="uirt-btn ghost" data-clr>Зняти виділення</button><span class="uirt-muted" style="font-size:.82em">Shift — виділити підряд</span></div>` : ''}
@@ -1601,8 +1619,8 @@
             const key = 'd:' + join(x.name), on = S.sel.has(key), ex = S.excluded.has(x.name);
             const extra = (p.tbExclude && adm && local && !S.path ? `<b data-ex="${esc(x.name)}" title="${ex ? 'Повернути в сканування' : 'Виключити зі сканування'}" style="cursor:pointer">${ex ? '🚫' : '👁'}</b>` : '');
             return S.view === 'list'
-              ? `<div class="row ${on ? 'on' : ''}" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}"><span>📁 ${esc(x.name)}${ex ? ' <span class="uirt-muted">(не сканується)</span>' : ''}</span>${extra}</div>`
-              : `<div class="uirt-folder" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}" style="position:relative;${on ? 'outline:3px solid var(--u-accent)' : ''}${ex ? ';opacity:.5' : ''}">${p.tbFavs ? `<b data-ff="${esc(x.name)}" title="В улюблені" style="position:absolute;top:6px;right:8px;cursor:pointer;font-size:1.1em">${favSet.has(S.source + ':' + join(x.name)) ? '★' : '☆'}</b>` : ''}<span class="i">📁</span>${esc(x.name)}${extra}</div>`;
+              ? `<div class="row ${on ? 'on' : ''}" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}"><span>📁 ${esc(x.name)}${ex ? ' <span class="uirt-muted">(не сканується)</span>' : ''}</span><span style="white-space:nowrap">${favMarks(x.name)}${extra}</span></div>`
+              : `<div class="uirt-folder" data-dir="${esc(x.name)}" data-k="${esc(key)}" data-n="${i}" style="position:relative;${on ? 'outline:3px solid var(--u-accent)' : ''}${ex ? ';opacity:.5' : ''}">${p.tbFavs ? `<span style="position:absolute;top:6px;right:8px;font-size:1.1em">${favMarks(x.name)}</span>` : ''}<span class="i">📁</span>${esc(x.name)}${extra}</div>`;
           }).join('')}
           ${f.map((x, i) => {
             const key = 'f:' + join(x.name), on = S.sel.has(key), n = d.length + i;
@@ -1634,6 +1652,10 @@
         el.querySelectorAll('[data-ff]').forEach(b => b.onclick = async e => {
           e.stopPropagation();
           try { await RT.api('/api/fav-folders', { method: 'POST', body: { path: join(b.dataset.ff), source: S.source } }); draw(); } catch (x) { RT.toast(x.message, true); }
+        });
+        el.querySelectorAll('[data-fh]').forEach(b => b.onclick = async e => {
+          e.stopPropagation();
+          try { await RT.api('/api/favorite-artists', { method: 'POST', body: { folder: b.dataset.fh, fav: !hearts.has(b.dataset.fh) } }); draw(); } catch (x) { RT.toast(x.message, true); }
         });
         el.querySelectorAll('[data-fv]').forEach(n => n.onclick = () => {
           const x = favs[+n.dataset.fv];
