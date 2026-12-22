@@ -10,7 +10,7 @@ from core.auth import admin_required, current_role, get_user_settings, moderator
 from core.auth import current_user_id, login_required
 from core.jobs import (cancel_job, create_job, fail_job, finish_job, get_job,
                        list_jobs, queue_position, register_handler, update_progress)
-from core.logs import _log_history, _log_lock, _log_queue, _push_log
+from core.logs import TAIL_DEFAULT, _push_log, clear_log, log_mark, log_start, log_wait
 
 from core.storage import get_storage_mode
 
@@ -262,34 +262,26 @@ def api_status():
 @bp.route("/api/logs/clear", methods=["POST"])
 @admin_required
 def api_logs_clear():
-    with _log_lock:
-        _log_history.clear()
-    # очищаємо чергу
-    while not _log_queue.empty():
-        try: _log_queue.get_nowait()
-        except: break
+    clear_log()
     return jsonify({"ok": True})
 
 @bp.route("/api/logs/stream")
 @moderator_required
 def api_logs_stream():
+    """Журнал наживо: останні ?tail= рядків, далі нові. Після обриву — лише пропущене."""
+    tail = flask_request.args.get("tail", TAIL_DEFAULT, type=int)
+    cursor = log_start(flask_request.headers.get("Last-Event-ID") or flask_request.args.get("after", ""), tail)
+
     def generate():
-        try:
-            yield "retry: 1000\n\n"
-            # Відправляємо збережену історію при підключенні
-            with _log_lock:
-                history_snapshot = list(_log_history)
-            for line in history_snapshot:
-                yield f"data: {json.dumps(line)}\n\n"
-            # Слухаємо нові повідомлення
-            while True:
-                try:
-                    msg = _log_queue.get(timeout=20)
-                    yield f"data: {json.dumps(msg)}\n\n"
-                except queue.Empty:
-                    yield ": ping\n\n"
-        except GeneratorExit:
-            pass  # клієнт відключився — виходимо чисто
+        cur = cursor
+        yield "retry: 2000\n\n"
+        while True:
+            lines = log_wait(cur)
+            if not lines:
+                yield ": ping\n\n"
+                continue
+            cur = lines[-1][0]
+            yield "".join(f"id: {log_mark(n)}\ndata: {json.dumps(line)}\n\n" for n, line in lines)
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"})
 

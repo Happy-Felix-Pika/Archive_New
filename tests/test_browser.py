@@ -77,3 +77,47 @@ def test_editor_opens(browser, admin):
         assert page.locator(f"[data-new='{block}']").count() == 1, block
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def _preview(page, layout):
+    page.goto(BASE + "/apps/ui-builder/editor/preview.html")
+    page.evaluate("l => localStorage.setItem('uib-preview', JSON.stringify(l))", layout)
+    page.reload()
+    page.wait_for_selector(".uirt-block")
+
+
+def _long_log(page, n=5000):
+    body = "retry: 600000\n\n" + "".join(f"id: 1-{i}\ndata: {json.dumps(f'⊘ MD5 дублікат {i}')}\n\n" for i in range(n))
+    page.route("**/api/logs/stream*", lambda r: r.fulfill(status=200, headers={"Content-Type": "text/event-stream"}, body=body))
+
+
+def test_long_log_does_not_hang(browser, admin):
+    page, problems, _ = _open(browser, admin.email, "ru")
+    _long_log(page)
+    _preview(page, {"pages": [{"id": "h", "title": "Г", "blocks": [{"id": "r", "type": "runner", "cols": 12, "props": {"logLines": 300}}]}]})
+    page.wait_for_function("document.querySelector('.lg').textContent.endsWith('дублікат 4999')", timeout=10000)
+    assert page.evaluate("document.querySelectorAll('.lg > div').length") == 300
+    page.goto(BASE + "/apps/ui-standard/ui/index.html")
+    page.wait_for_function("document.getElementById('log-terminal').textContent.trim().endsWith('4999')", timeout=15000)
+    assert page.evaluate("document.getElementById('log-terminal').childElementCount") == 1000
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_group_folds_on_phone(browser, admin):
+    page, problems, _ = _open(browser, admin.email)
+    btn = lambda i, t: {"id": i, "type": "button", "cols": 2, "props": {"label": t}}
+    _preview(page, {"pages": [{"id": "h", "title": "Г", "blocks": [{
+        "id": "g", "type": "group", "cols": 12, "props": {"layout": "row", "fold": True, "foldKeep": 1, "sticky": True},
+        "children": [{"id": "n", "type": "heading", "cols": 3, "props": {"text": "Мій архів"}}, btn("a", "Арти"), btn("b", "Чат")]}]}]})
+    seen = lambda: page.evaluate("['n','a','b'].map(i => !!document.querySelector(`[data-bid=${i}]`).offsetParent)")
+    burger = page.locator(".uirt-foldbtn")
+    assert seen() == [True, True, True] and not burger.is_visible()      # комп'ютер — як було
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert seen() == [True, False, False] and burger.is_visible()
+    burger.click()
+    assert seen() == [True, True, True]
+    burger.click()
+    assert seen() == [True, False, False]
+    page.close()
+    assert not problems, "\n".join(problems)
