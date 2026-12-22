@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BASE, PW, ROOT
+from conftest import BASE, PW, ROOT, picture
 
 pw = pytest.importorskip("playwright.sync_api")
 TEMPLATE = json.loads((Path(ROOT) / "apps/installed/ui-builder/templates/standard.json").read_text(encoding="utf-8"))["layout"]
@@ -119,5 +119,27 @@ def test_group_folds_on_phone(browser, admin):
     assert seen() == [True, True, True]
     burger.click()
     assert seen() == [True, False, False]
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_catalog_shows_the_same_favorites(browser, server, admin):
+    """♥ автори й ★ теки зі стандартного видно і в каталозі конструктора."""
+    for who in ("zz_heart", "zz_star"):
+        assert admin.post("/api/upload", files={"file": (who + ".png", picture(who), "image/png")}, data={"artist_name": who}).ok
+    row = {a["artist_name"]: a["folder_name"] for a in admin.get("/api/artists").json() if a["artist_name"].startswith("zz_")}
+    assert admin.post("/api/favorite-artists", json={"folder": row["zz_heart"], "fav": True}).ok
+    assert admin.post("/api/fav-folders", json={"path": row["zz_star"], "source": "local", "fav": True}).ok
+    page, problems, _ = _open(browser, admin.email)
+    _preview(page, {"pages": [{"id": "h", "title": "Г", "blocks": [{"id": "c", "type": "catalog", "cols": 12, "props": {"tbFavs": True}}]}]})
+    page.wait_for_selector("[data-dir]")
+    first = page.evaluate("[...document.querySelectorAll('[data-dir]')].slice(0, 2).map(n => n.dataset.dir)")
+    assert sorted(first) == sorted([row["zz_heart"], row["zz_star"]])
+    page.click("[data-favs]")
+    page.wait_for_selector("[data-fv]")
+    assert page.locator("[data-fv]").count() == 2
+    page.click(f"[data-fh='{row['zz_heart']}']")          # зняли ♥ — зі списку зникло
+    page.wait_for_function("document.querySelectorAll('[data-fv]').length === 1")
+    assert admin.get("/api/favorite-artists").json() == []
     page.close()
     assert not problems, "\n".join(problems)
