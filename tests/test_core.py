@@ -57,3 +57,36 @@ print(json.dumps([json.load(open(c.CONFIG_FILE)), c.load_config()]))
                        env={**os.environ, "CONFIG_DIR": str(tmp_path), "PYTHONPATH": ROOT})
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [{"a": 1}, {"a": 1}]
+
+
+def test_log_every_page_reads_its_own_place():
+    sys.path.insert(0, ROOT)
+    from core import logs
+    logs.clear_log()
+    for i in range(6000):
+        logs._push_log(f"рядок {i}")
+    got = logs.log_wait(logs.log_start("", 500), 0)
+    assert len(got) == 500 and got[-1][1] == "рядок 5999"          # історія обмежена
+    mark = logs.log_mark(got[-1][0])
+    logs._push_log("новий")
+    # дві сторінки: рядок бачать обидві, а не хто перший
+    assert [x[1] for x in logs.log_wait(got[-1][0], 0)] == ["новий"]
+    assert [x[1] for x in logs.log_wait(got[-1][0], 0)] == ["новий"]
+    # після обриву — лише пропущене; мітка з минулого запуску сервера нічого не ховає
+    assert [x[1] for x in logs.log_wait(logs.log_start(mark, 500), 0)] == ["новий"]
+    assert len(logs.log_wait(logs.log_start("0-999999", 500), 0)) == 500
+    logs.clear_log()
+    assert logs.log_wait(logs.log_start("", 500), 0) == []
+
+
+def test_log_stream_two_listeners(admin):
+    a, b = (admin.get("/api/logs/stream?tail=0", stream=True, timeout=30) for _ in range(2))
+    assert admin.post("/api/run", json={"dry_run": True, "artist": "ci_nobody"}).ok
+    for s in (a, b):
+        for raw in s.iter_lines():
+            if raw.startswith(b"data: ") and "старт" in json.loads(raw[6:]):
+                break
+        else:
+            raise AssertionError("рядок не дійшов")
+        s.close()
+    admin.post("/api/stop")

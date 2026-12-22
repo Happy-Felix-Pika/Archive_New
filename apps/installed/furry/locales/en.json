@@ -57,5 +57,22 @@
  "{0}» — це окремий автор в архіві («{1}»). Об'єднай їх кнопкою 🔗 у вкладці «Автори": "{0}» is a separate artist in the archive («{1}»). Merge them with the 🔗 button in the «Artists» tab",
  "{0}» → автор «{1}": "{0}» → artist «{1}",
  "Вкажи назву": "Enter a name",
- "Додав іншу назву автора": "Added another artist name"
+ "Додав іншу назву автора": "Added another artist name",
+ "Лише цей автор (порожньо — усі)": "Only this artist (empty = all)",
+ "Автор (обов’язково)": "Artist (required)",
+ "Пробний запуск": "Dry run",
+ "🔍 Пошук дублікатів": "🔍 Find duplicates",
+ "📚 Перевірити пули": "📚 Check pools",
+ "⟳ Синхронізація": "⟳ Sync",
+ "Дописати розміри": "Fill in sizes",
+ "🧹 Очищення": "🧹 Cleanup",
+ "■ Зупинити": "■ Stop",
+ "⏳ працює": "⏳ running",
+ "● зупинено": "● stopped",
+ "⏳ запущено": "⏳ started",
+ "⏳ працює · у черзі {0}: {1}": "⏳ running · {0} queued: {1}",
+ "● зупинено · у черзі {0}: {1}": "● stopped · {0} queued: {1}",
+ "🕒 у черзі, перед ним ще {0}": "🕒 queued, {0} ahead",
+ "Очищення видаляє з бази записи без файлів. Продовжити?": "Cleanup removes database records that have no files. Continue?",
+ "Лише для модераторів і адміна": "Moderators and admin only"
 }

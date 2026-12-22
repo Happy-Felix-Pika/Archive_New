@@ -3061,30 +3061,19 @@ function galShowHud(text) {
 
 
 // ── Runner ────────────────────────────────────────────────────────────────
-let _logLineCount = 0;   // скільки рядків вже відображено — для дедупу при reconnect
+const LOG_MAX = 1000;    // більше рядків на сторінці не тримаємо
+let _logLast = '';       // мітка останнього рядка — після обриву просимо лише пропущене
+let _logBuf = [], _logTimer = null;
 
 function connectSSE() {
   if (sseSource) return;
   // Потік логів дає застосунок архіватора. Немає застосунку — немає й
   // потоку: EventSource інакше нескінченно перепідключався б до 404.
   if (_archiverAbsent) return;
-  // Передаємо серверу скільки рядків вже маємо — він пропустить їх при replay
-  sseSource = new EventSource(`${API}/api/logs/stream`);
-  let isFirstBatch = true;
+  sseSource = new EventSource(`${API}/api/logs/stream?tail=${LOG_MAX}&after=${encodeURIComponent(_logLast)}`);
   sseSource.onmessage = e => {
-    const line = JSON.parse(e.data);
-    // Перший пакет — це можлива replay-історія. Пропускаємо вже показані рядки.
-    if (isFirstBatch) {
-      const term = document.getElementById('log-terminal');
-      const already = term.children.length;
-      // Якщо термінал порожній або показує тільки placeholder — очищаємо і показуємо
-      if (already <= 1 && (term.textContent.includes('Очікування') || term.textContent.includes(tr('Очікування')))) {
-        term.innerHTML = '';
-        _logLineCount = 0;
-      }
-    }
-    isFirstBatch = false;
-    appendLog(line);
+    if (e.lastEventId) _logLast = e.lastEventId;
+    appendLog(JSON.parse(e.data));
   };
   sseSource.onerror = () => {
     // Перевіряємо, чи ендпоінт узагалі існує: якщо ні — застосунок
@@ -3102,23 +3091,43 @@ function connectSSE() {
   };
 }
 
+// Рядки додаються пачкою: по одному з прокруткою довга історія вішала сторінку
 function appendLog(line) {
+  _logBuf.push(line);
+  if (_logBuf.length > LOG_MAX * 2) _logBuf = _logBuf.slice(-LOG_MAX);
+  if (!_logTimer) _logTimer = setTimeout(_flushLog, 150);
+}
+function _flushLog() {
+  _logTimer = null;
   const term = document.getElementById('log-terminal');
-  const div  = document.createElement('div');
-  let cls = 'log-line';
-  if (line.includes('✓') || line.includes('ЗАВЕРШЕНО')) cls = 'log-ok';
-  else if (line.includes('✗'))   cls = 'log-err';
-  else if (line.includes('⚠') || line.includes('⊘') || line.includes('⏳')) cls = 'log-warn';
-  else if (line.includes('──') || line.includes('DRY RUN') || line.includes('===')) cls = 'log-info';
-  div.className = cls;
-  div.textContent = line;
-  term.appendChild(div);
-  term.scrollTop = term.scrollHeight;
-  while (term.children.length > 2000) term.removeChild(term.firstChild);
+  const lines = _logBuf.slice(-LOG_MAX);
+  _logBuf = [];
+  if (!term || !lines.length) return;
+  // одна заглушка («Очікування…» / «Журнал очищено») — прибираємо
+  if (!term.dataset.live) { term.innerHTML = ''; term.dataset.live = '1'; }
+  const stick = term.scrollHeight - term.scrollTop - term.clientHeight < 40;
+  const f = document.createDocumentFragment();
+  for (const line of lines) {
+    const div = document.createElement('div');
+    let cls = 'log-line';
+    if (line.includes('✓') || line.includes('ЗАВЕРШЕНО')) cls = 'log-ok';
+    else if (line.includes('✗'))   cls = 'log-err';
+    else if (line.includes('⚠') || line.includes('⊘') || line.includes('⏳')) cls = 'log-warn';
+    else if (line.includes('──') || line.includes('DRY RUN') || line.includes('===')) cls = 'log-info';
+    div.className = cls;
+    div.textContent = line;
+    f.appendChild(div);
+  }
+  term.appendChild(f);
+  const extra = term.childElementCount - LOG_MAX;
+  for (let i = 0; i < extra; i++) term.firstElementChild.remove();
+  if (stick) term.scrollTop = term.scrollHeight;
 }
 async function clearLog() {
   await fetch(`${API}/api/logs/clear`, {method:'POST'}).catch(()=>{});
-  document.getElementById('log-terminal').innerHTML = `<div class="log-line" style="color:var(--muted)">${t('log.cleared')}</div>`;
+  const term = document.getElementById('log-terminal');
+  delete term.dataset.live;
+  term.innerHTML = `<div class="log-line" style="color:var(--muted)">${t('log.cleared')}</div>`;
 }
 
 async function runArchiver(dryRun=false, migrate=false) {

@@ -131,6 +131,7 @@
       { k: 'btnCleanup', label: 'Очищення (адмін)', type: 'bool', def: false },
       { k: 'log', label: 'Журнал виконання', type: 'bool', def: true },
       { k: 'logHeight', label: 'Висота журналу, px', type: 'number', def: 360 },
+      { k: 'logLines', label: 'Скільки останніх рядків показувати', type: 'number', def: 500, hint: 'До 5000. Старіші рядки самі зникають зверху' },
     ],
     render(el, p, ctx) {
       if (!['moderator', 'admin'].includes(ctx.role)) { el.innerHTML = '<span class="uirt-muted">Лише для модераторів і адміна</span>'; return; }
@@ -167,22 +168,35 @@
         try { await RT.api('/api/stop', { method: 'POST' }); } catch (e) { st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
         status();
       };
-      let es = null;
+      let es = null, flushT = null;
       if (lg && !ctx.editing && window.EventSource) {
-        es = new EventSource('/api/logs/stream');
+        // Рядки збираються пачкою й додаються окремими вузлами. Переписувати весь
+        // текст на кожен рядок не можна: на довгій історії сторінка зависала.
+        const max = Math.min(5000, Math.max(50, +p.logLines || 500));
+        let buf = [];
+        const flush = () => {
+          flushT = null;
+          const stick = lg.scrollHeight - lg.scrollTop - lg.clientHeight < 40;
+          const f = document.createDocumentFragment();
+          buf.slice(-max).forEach(t => { const d = document.createElement('div'); d.textContent = t; f.appendChild(d); });
+          buf = [];
+          lg.appendChild(f);
+          const extra = lg.childElementCount - max;
+          if (extra > 0) { const r = document.createRange(); r.setStart(lg, 0); r.setEnd(lg, extra); r.deleteContents(); }
+          if (stick) lg.scrollTop = lg.scrollHeight;
+        };
+        es = new EventSource('/api/logs/stream?tail=' + max);
         es.onmessage = e => {
           let line = e.data;
           try { line = JSON.parse(e.data); } catch (x) { /* текст */ }
-          const t = typeof line === 'string' ? line : (line.text || line.msg || line.line || JSON.stringify(line));
-          const stick = lg.scrollHeight - lg.scrollTop - lg.clientHeight < 40;
-          lg.textContent += t + '\n';
-          if (lg.textContent.length > 200000) lg.textContent = lg.textContent.slice(-150000);
-          if (stick) lg.scrollTop = lg.scrollHeight;
+          buf.push(typeof line === 'string' ? line : (line.text || line.msg || line.line || JSON.stringify(line)));
+          if (buf.length > max * 2) buf = buf.slice(-max);
+          if (!flushT) flushT = setTimeout(flush, 150);
         };
       } else if (lg) lg.textContent = 'Журнал з’явиться в готовому інтерфейсі';
       status();
       const t = !ctx.editing ? setInterval(status, 4000) : null;
-      return () => { clearInterval(t); if (es) es.close(); };
+      return () => { clearInterval(t); clearTimeout(flushT); if (es) es.close(); };
     },
   };
 

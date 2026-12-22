@@ -113,6 +113,8 @@
 .uirt-inner-center [style*="text-align:left"]{text-align:center!important}
 .uirt-inner-center .uirt-header .t{margin-right:0}
 .uirt-badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:99px;background:#ef4444;color:#fff;font-size:.72em;font-weight:700;line-height:18px;text-align:center;vertical-align:middle}
+.uirt-badge:empty{display:none}
+.uirt-foldbtn{display:none}
 .uirt-tile .nothumb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:2em;opacity:.5}
 .uirt-tile .cap{position:absolute;left:0;right:0;bottom:0;padding:4px 7px;font-size:.78em;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uirt-tile .vid{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:1px 6px;font-size:.75em}
@@ -155,7 +157,12 @@
 @media (max-width:700px){.uirt-burger{display:inline-flex!important;margin-bottom:6px}.uirt-collapsible{display:none!important}.uirt-collapsible.open{display:flex!important;flex-direction:column}
 .uirt-header{gap:8px}.uirt-header .t{font-size:1.1em}}
 @media (max-width:700px){.uirt-gin>.uirt-block{grid-column:1/-1!important;flex:1 1 100%!important}.uirt-single .st1{padding:8px 44px!important}.uirt-single .nav{width:36px!important;height:60px!important}.uirt-viewer .stage{padding:8px 44px 4px}.uirt-grid{grid-template-columns:repeat(auto-fill,minmax(min(var(--tile,var(--u-tile)),46vw),1fr))}
-.uirt-page>.uirt-block{grid-column:1/-1!important}.uirt-block.hide-m{display:none}}
+.uirt-page>.uirt-block{grid-column:1/-1!important}.uirt-block.hide-m{display:none}
+.uirt-gin.fold{display:flex!important;flex-flow:row wrap!important;align-items:center!important;justify-content:space-between!important}
+.uirt-gin.fold>.uirt-foldbtn{display:inline-flex;margin-left:auto}
+.uirt-gin.fold>.uirt-block.keep{flex:1 1 0!important;min-width:0}
+.uirt-gin.fold:not(.open)>.uirt-block:not(.keep){display:none!important}
+.uirt-gin.fold.open.stick{max-height:calc(100vh - 40px);overflow:auto}}
 `;
 
   function injectCss(id, css) {
@@ -913,6 +920,9 @@
       { k: 'pad', label: 'Внутрішній відступ, px', type: 'number', def: 16 },
       { k: 'bg', label: 'Колір фону (порожньо — як картка теми; «none» — без фону)', type: 'text' },
       { k: 'sticky', label: 'Прилипає згори при прокрутці', type: 'bool' },
+      { k: 'fold', label: 'На телефоні — згортати в кнопку ☰', type: 'bool', hint: 'Щоб прибрати підкладку з телефону зовсім — «Ховати на телефоні» нижче' },
+      { k: 'foldLabel', label: 'Напис на кнопці згортання', type: 'text', def: '☰ Меню' },
+      { k: 'foldKeep', label: 'Скільки перших блоків лишати на виду (напр. 1 — назва сайту)', type: 'number', def: 0 },
     ],
     render(el, p, ctx, b) {
       const kids = (b && b.children) || [];
@@ -929,10 +939,23 @@
       else box.style.cssText = `display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:${gap};align-items:start`;
       box.dataset.flex = p.layout === 'row' || p.layout === 'column' ? '1' : '';
       if (ctx.editing && ctx.editChildren) { ctx.editChildren(box, b); return; }
-      kids.filter(k => RT.canSee(k, ctx.role)).forEach(k => {
+      const shown = kids.filter(k => RT.canSee(k, ctx.role)), keep = Math.max(0, +p.foldKeep || 0);
+      const fold = p.fold && shown.length > keep;
+      const foldBtn = () => {
+        const x = document.createElement('button');
+        x.className = 'uirt-btn ghost uirt-foldbtn';
+        x.textContent = p.foldLabel || '☰';
+        x.setAttribute('aria-expanded', 'false');
+        x.onclick = () => x.setAttribute('aria-expanded', String(box.classList.toggle('open')));
+        box.appendChild(x);
+      };
+      if (fold) box.classList.add('fold', ...(p.sticky ? ['stick'] : []));
+      shown.forEach((k, i) => {
+        if (fold && i === keep) foldBtn();
         const d = document.createElement('div');
         box.appendChild(d);
         RT.renderBlock(d, k, ctx);
+        if (fold && i < keep) d.classList.add('keep');
         if (box.dataset.flex) { d.style.gridColumn = ''; if (p.layout === 'row' && +k.cols < 12) d.style.flex = `0 1 calc(${(+k.cols / 12) * 100}% - ${gap})`; }
       });
     },
