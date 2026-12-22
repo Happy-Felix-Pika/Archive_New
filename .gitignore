@@ -7,3 +7,4 @@ pending_review/
 temp_downloads/
 .pytest_cache/
 .ruff_cache/
+static/ruffle/

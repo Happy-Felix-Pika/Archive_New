@@ -143,3 +143,59 @@ def test_catalog_shows_the_same_favorites(browser, server, admin):
     assert admin.get("/api/favorite-artists").json() == []
     page.close()
     assert not problems, "\n".join(problems)
+
+
+def _swf() -> bytes:
+    """Найменший справжній swf: 100×100, червоний фон, один кадр."""
+    import struct
+    rect = int("01100" + "".join(f"{v:012b}" for v in (0, 2000, 0, 2000)) + "000", 2).to_bytes(7, "big")
+    body = rect + struct.pack("<HH", 24 << 8, 1)
+    body += struct.pack("<H", (9 << 6) | 3) + b"\xff\x00\x00" + struct.pack("<H", 1 << 6) + struct.pack("<H", 0)
+    return b"FWS\x08" + struct.pack("<I", 8 + len(body)) + body
+
+
+FEED = {"pages": [{"id": "h", "title": "Г", "blocks": [{"id": "f", "type": "feed", "cols": 12, "props": {
+    "toolbar": True, "tbSource": True, "tbKind": True, "tbArtist": True, "tbPool": True, "tbTags": True, "view": "single"}}]}]}
+
+
+def test_flash_plays(browser, admin):
+    r = admin.post("/api/upload", files={"file": ("movie.swf", _swf(), "application/x-shockwave-flash")}, data={"artist_name": "flashfox"})
+    assert r.ok, r.text
+    page, problems, _ = _open(browser, admin.email)
+    playing = "(() => { const p = document.querySelector('ruffle-player, ruffle-player-1, .swf > *, #ruffle-container > *'); return !!(p && p.ruffle && p.ruffle().metadata && p.ruffle().metadata.width === 100); })()"
+    _preview(page, FEED)
+    page.click("[data-kind=flash]")
+    page.wait_for_function(playing, timeout=40000)
+    page.goto(BASE + "/apps/ui-standard/ui/index.html")
+    page.wait_for_function("[...document.querySelectorAll('.nav-item[data-page]')].filter(n => n.offsetParent).length >= 4")
+    page.evaluate("() => { document.querySelector('.nav-item[data-page=gallery]').click(); galSetFilter('flash'); }")
+    page.wait_for_function(playing, timeout=40000)
+    page.close()
+    assert not problems, "\n".join(problems)
+
+
+def test_pickers_open_at_once(browser, library, admin):
+    """Список відкривається одразу, навіть якщо сервер відповідає повільно; рядки — частинами."""
+    page, problems, _ = _open(browser, admin.email)
+    many = [{"id": i, "artist_name": f"artist{i:04}", "total_files": 1} for i in range(1000)]
+    slow = []
+    page.route("**/api/artists/brief", lambda r: slow.append(r))
+    _preview(page, FEED)
+    page.click("[data-tb=artist]")
+    page.wait_for_selector(".uirt-pop input", timeout=1500)          # відповіді ще немає
+    page.wait_for_timeout(200)
+    slow[0].fulfill(json=many)
+    page.wait_for_selector(".uirt-pop [data-n]")
+    assert page.locator(".uirt-pop [data-n]").count() == 100
+    page.evaluate("(p => { p.scrollTop = p.scrollHeight })(document.querySelector('.uirt-pop'))")
+    page.wait_for_function("document.querySelectorAll('.uirt-pop [data-n]').length === 200")
+    page.fill(".uirt-pop input", "artist0999")
+    page.wait_for_function("document.querySelectorAll('.uirt-pop [data-n]').length === 1")
+    page.mouse.click(1290, 840)
+    page.click("[data-tb=pool]")
+    page.fill(".uirt-pop input", "secretpool")
+    page.wait_for_function("document.querySelectorAll('.uirt-pop [data-n]').length === 1")
+    page.click(".uirt-pop [data-n]")
+    page.wait_for_function("document.querySelector('[data-tb=pool]').textContent.includes('SecretPool')")
+    page.close()
+    assert not problems, "\n".join(problems)

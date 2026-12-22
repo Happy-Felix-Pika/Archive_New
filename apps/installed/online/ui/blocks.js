@@ -303,7 +303,7 @@
         v.innerHTML = `<button class="x">×</button><button class="nav prev">‹</button>
           <div style="display:flex;flex-direction:column;align-items:center;max-width:96vw">
             ${x.is_video ? `<video class="media" src="${esc(url)}" controls autoplay loop style="max-height:72vh"></video>`
-              : x.is_flash ? `<div style="padding:40px;text-align:center">🕹 Flash — <a href="${esc(url)}" download style="color:#fff">завантажити файл</a></div>`
+              : x.is_flash ? '<div class="swf" style="width:min(92vw,1100px);height:72vh"></div>'
               : `<img class="media" src="${esc(url)}" style="max-height:72vh">`}
           </div><button class="nav next">›</button>
           <div class="bar" style="flex-direction:column;align-items:stretch;gap:6px">
@@ -334,6 +334,7 @@
         };
         document.addEventListener('keydown', key);
         v.querySelector('.x').onclick = close;
+        if (x.is_flash) requestAnimationFrame(() => RT.flash(v.querySelector('.swf'), url));
         v.querySelector('.prev').onclick = () => { close(); show(idx - 1); };
         v.querySelector('.next').onclick = () => { close(); show(idx + 1); };
         v.addEventListener('click', e => { if (e.target === v) close(); });

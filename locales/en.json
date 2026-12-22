@@ -1755,5 +1755,12 @@
  "Нові спершу": "Newest first",
  "Більші спершу": "Largest first",
  "⬆ Завантажити сюди": "⬆ Upload here",
- "Виділити все": "Select all"
+ "Виділити все": "Select all",
+ "Flash не запустився: {0}": "Flash did not start: {0}",
+ "завантажити файл": "download file",
+ "Показано перші {0} із {1} — решту знайде пошук": "Showing the first {0} of {1} — use search for the rest",
+ "🔗 поділитися": "🔗 share",
+ "✎ правити": "✎ edit",
+ "🗑 видалити": "🗑 delete",
+ "⬇ завантажити": "⬇ download"
 }

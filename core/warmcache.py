@@ -51,8 +51,11 @@ class WarmCache:
     перезапуску сервера віддається одразу, поки фон рахує свіжий. Лише для
     даних, що без втрат переживають JSON (списки/словники рядків і чисел)."""
 
-    def __init__(self, name: str, compute, interval: int = 60, persist: bool = False):
+    def __init__(self, name: str, compute, interval: int = 60, persist: bool = False, pack=None, unpack=None):
+        """pack/unpack — як покласти дані в JSON і дістати назад (масиви чисел тощо)."""
         self.name = name
+        self._pack, self._unpack = pack or (lambda d: d), unpack or (lambda d: d)
+        self._saved_at = None
         self.persist = persist
         self._compute = compute
         self.interval = interval
@@ -73,9 +76,10 @@ class WarmCache:
         import json
         try:
             with open(_persist_path(self.name), encoding="utf-8") as f:
-                self._data = json.load(f)
+                self._data = self._unpack(json.load(f))
             self._dirty = True          # збережене — лише до першого свіжого підрахунку
-        except (OSError, ValueError):
+            self.cost = 1.0             # скільки триває підрахунок, ще невідомо — запит його не чекає
+        except (OSError, ValueError, KeyError, TypeError):
             pass
 
     def _save(self, data):
@@ -85,7 +89,7 @@ class WarmCache:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+                json.dump(self._pack(data), f, ensure_ascii=False, separators=(",", ":"))
             os.replace(tmp, path)
         except Exception as e:
             print(f"  ⚠ Кеш «{self.name}» не збережено на диск: {e}")
@@ -135,7 +139,9 @@ class WarmCache:
                 except Exception:
                     pass
             self._data = data
-            if self.persist:
+            # на диск — не частіше ніж раз на 10 хв: це лише для старту
+            if self.persist and (self._saved_at is None or time.monotonic() - self._saved_at > 600):
+                self._saved_at = time.monotonic()
                 self._save(data)
             self.cost = time.monotonic() - t0
             if self.cost >= 3:

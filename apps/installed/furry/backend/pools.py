@@ -116,6 +116,14 @@ def api_pools():
         db.close()
         if visible is not None:
             rows = [r for r in rows if r.get("folder_name") in visible]
+        # ?q= &limit= &offset= — частинами: увесь список на великому архіві — мегабайти
+        needle = (flask_request.args.get("q") or "").strip().lower()
+        if needle:
+            rows = [r for r in rows if needle in r["name"].lower()]
+        limit = flask_request.args.get("limit", 0, type=int)
+        if limit > 0:
+            off = max(0, flask_request.args.get("offset", 0, type=int))
+            rows = rows[off:off + limit]
         for r in rows:
             r.pop("folder_name", None)
         return jsonify(rows)

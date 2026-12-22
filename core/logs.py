@@ -48,7 +48,8 @@ def log_start(after: str = "", tail: int = TAIL_DEFAULT) -> int:
 def log_wait(cursor: int, timeout: float = 20) -> list:
     """Рядки з номером > cursor; якщо їх нема — чекає. Порожній список — час вийшов."""
     with _cond:
-        if _seq <= cursor:
+        # не «_seq <= cursor»: після очищення журналу номер іде далі, а рядків немає
+        if not _history or _history[-1][0] <= cursor:
             _cond.wait(timeout)
         out = []
         for item in reversed(_history):

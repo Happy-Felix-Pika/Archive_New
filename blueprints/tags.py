@@ -72,6 +72,18 @@ def api_tags_list():
     data = tags_cache.get(wait=False)
     if data is None:
         return jsonify({"loading": True}), 202
+    # ?q= &limit= &offset= — частинами (десятки тисяч тегів — мегабайти);
+    # ?name= — один тег за точною назвою
+    name = (flask_request.args.get("name") or "").strip().lower()
+    if name:
+        return jsonify([t for t in data if t["name"].lower() == name][:1])
+    needle = (flask_request.args.get("q") or "").strip().lower()
+    if needle:
+        data = [t for t in data if needle in t["name"].lower()]
+    limit = flask_request.args.get("limit", 0, type=int)
+    if limit > 0:
+        off = max(0, flask_request.args.get("offset", 0, type=int))
+        data = data[off:off + limit]
     return jsonify(data)
 
 

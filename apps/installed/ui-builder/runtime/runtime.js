@@ -51,14 +51,30 @@
   const _cache = {};
   RT.cached = (key, fn) => (_cache[key] = _cache[key] || fn().catch(e => { delete _cache[key]; throw e; }));
   RT.artists = () => RT.cached('artists', () => RT.api('/api/artists'));
-  RT.tags = () => RT.cached('tags', async () => {
+  const tagsApi = async url => {
     for (let i = 0; i < 20; i++) {
-      const t = await RT.api('/api/tags');
+      const t = await RT.api(url);
       if (Array.isArray(t)) return t;
       await new Promise(r => setTimeout(r, 3000));  // 202 «ще рахую»
     }
     return [];
-  });
+  };
+  // увесь список — лише там, де справді треба весь: на великому архіві це мегабайти
+  RT.tags = () => RT.cached('tags', () => tagsApi('/api/tags'));
+  RT._tagNames = {};     // назви тегів, які вже бачили
+  const seenTags = list => { list.forEach(t => { RT._tagNames[t.id] = t.name; }); return list; };
+  RT.tagSearch = async (q, limit, offset) => seenTags(await tagsApi(`/api/tags?q=${encodeURIComponent(q || '')}&limit=${limit || 60}&offset=${offset || 0}`));
+  RT.tagByName = async n => seenTags(await tagsApi('/api/tags?name=' + encodeURIComponent(n)))[0];
+
+  // Flash: програвач — /static/flash.js (спільний зі стандартним інтерфейсом)
+  RT.flash = (box, url) => {
+    const go = () => window.playFlash(box, url);
+    if (window.playFlash) return go();
+    const sc = document.createElement('script');
+    sc.src = '/static/flash.js?v=1';
+    sc.onload = go;
+    document.head.appendChild(sc);
+  };
 
   // ── тема ──────────────────────────────────────────────────────────
   RT.themes = {
@@ -177,7 +193,6 @@
     catch (e) { return 'Archive'; }
   });
 
-  RT._tagNames = RT._tagNames || {};
   const AsyncFn = Object.getPrototypeOf(async function () { /* */ }).constructor;
   RT.fmtSize = n => { n = +n || 0; return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' ГБ' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : n >= 1024 ? Math.round(n / 1024) + ' КБ' : n + ' Б'; };
   RT.fmtDate = v => { try { return new Date(v).toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return v || ''; } };
@@ -238,7 +253,9 @@
         const bdv = v.querySelector('.bdv'), bsrc = m.is_video ? RT.galUrl(it, 'thumb') : src;
         if (bdv) { bdv.style.opacity = '0'; const bi = new Image(); bi.onload = () => { bdv.style.backgroundImage = `url("${bsrc}")`; bdv.style.opacity = '1'; }; bi.src = bsrc; }
         stage.innerHTML = m.is_video ? `<video class="media" src="${src}" controls autoplay loop></video>`
+          : m.file_ext === 'swf' ? '<div class="swf" style="width:min(92vw,1100px);height:72vh"></div>'
           : `<img class="media" src="${src}" alt="">`;
+        if (stage.querySelector('.swf')) RT.flash(stage.querySelector('.swf'), src);
         const self = this, ctx0 = RT.ctx || {};
         RT.galInfo(bar, it, m, src, {
           counter: `${this.idx + 1} / ${this.items.length}`,
@@ -445,7 +462,7 @@
           f.artist_id = x.id; f.artist = x.artist_name;
         }
         if (a.tag) {
-          const t = (await RT.tags().catch(() => [])).find(y => y.name.toLowerCase() === a.tag.toLowerCase());
+          const t = await RT.tagByName(a.tag).catch(() => null);
           if (!t) throw new Error('Немає тегу «' + a.tag + '»');
           f.tag_id = t.id; f.tag = t.name;
         }
@@ -980,7 +997,7 @@
       el.innerHTML = `<form style="display:flex;gap:8px"><input class="uirt-input" list="${lid}" placeholder="${esc(p.placeholder)}">
         <button class="uirt-btn">Знайти</button></form><datalist id="${lid}"></datalist><div class="uirt-err"></div>`;
       const inp = el.querySelector('input'), err = el.querySelector('.uirt-err');
-      Promise.all([RT.tags().catch(() => []), RT.artists().catch(() => [])]).then(([tags, arts]) => {
+      Promise.all([RT.tagSearch('', 2000).catch(() => []), RT.artists().catch(() => [])]).then(([tags, arts]) => {
         el.querySelector('datalist').innerHTML =
           arts.slice(0, 500).map(a => `<option value="@${esc(a.artist_name)}">`).join('') +
           tags.slice(0, 2000).map(t => `<option value="${esc(t.name)}">`).join('');
@@ -993,10 +1010,10 @@
         const name = q.replace(/^@/, '').toLowerCase();
         const arts = await RT.artists().catch(() => []);
         const a = arts.find(x => (x.artist_name || '').toLowerCase() === name);
-        if (a && (q.startsWith('@') || !(await RT.tags()).some(t => t.name.toLowerCase() === name))) {
+        if (a && (q.startsWith('@') || !(await RT.tagByName(name)))) {
           ctx.setFilter({ artist_id: a.id, artist: a.artist_name });
         } else {
-          const t = (await RT.tags().catch(() => [])).find(x => x.name.toLowerCase() === name);
+          const t = await RT.tagByName(name).catch(() => null);
           if (!t) { err.textContent = 'Не знайдено такого тегу чи автора'; return; }
           ctx.setFilter({ tag_id: t.id, tag: t.name });
         }
@@ -1094,6 +1111,47 @@
         bind(d, () => { d.remove(); document.removeEventListener('mousedown', close); });
       };
 
+      // Список із пошуком: відкривається одразу, рядки підвантажуються частинами
+      // при прокрутці — тисячі авторів і пулів не малюються й не качаються разом.
+      const listPop = (btn, o) => pop(btn, `<input class="uirt-input" placeholder="${esc(o.hint)}" style="margin-bottom:6px">
+          <div class="uirt-list">${o.head.map((h, i) => `<div class="row" data-h="${i}">${esc(h[1])}</div>`).join('')}</div>
+          <div class="uirt-list ls"></div><div class="uirt-muted st" style="padding:6px;font-size:.85em"></div>`, (d, close) => {
+        const N = 100, inp = d.querySelector('input'), ls = d.querySelector('.ls'), st = d.querySelector('.st');
+        let rows = [], my = 0, busy = false, end = false, t = null;
+        const more = async fresh => {
+          if (!fresh && (busy || end)) return;
+          const g = fresh ? ++my : my;
+          if (fresh) { end = false; rows = []; }
+          busy = true;
+          st.textContent = 'Завантаження…';
+          try {
+            const got = await o.fetch(inp.value.trim().toLowerCase(), rows.length, N);
+            if (g !== my) return;
+            if (fresh) ls.innerHTML = '';
+            const at = rows.length;
+            rows = rows.concat(got);
+            end = got.length < N;
+            ls.insertAdjacentHTML('beforeend', got.map((x, i) => `<div class="row" data-n="${at + i}">${o.row(x)}</div>`).join(''));
+            st.textContent = rows.length ? '' : 'Нічого не знайдено';
+          } catch (e) {
+            if (g !== my) return;
+            end = true;
+            st.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`;
+          }
+          busy = false;
+        };
+        inp.oninput = () => { clearTimeout(t); t = setTimeout(() => more(true), 150); };
+        d.onscroll = () => { if (d.scrollTop + d.clientHeight > d.scrollHeight - 300) more(false); };
+        d.onclick = e => {
+          const r = e.target.closest('[data-n],[data-h]');
+          if (!r) return;
+          close();
+          o.pick(r.dataset.h !== undefined ? o.head[+r.dataset.h][0] : rows[+r.dataset.n]);
+        };
+        inp.focus();
+        more(true);
+      });
+
       const drawBar = async () => {
         if (!bar) return;
         const local = S.source === 'local';
@@ -1131,8 +1189,8 @@
         const st = el.querySelector('.uirt-tagstrip');
         if (!st) return;
         if (!S.tags.length && !S.hide.length) { st.style.display = 'none'; st.innerHTML = ''; return; }
-        const tags = await RT.tags().catch(() => []);
-        const name = id => (tags.find(t => t.id === id) || {}).name || RT._tagNames[id] || id;
+        if ([...S.tags, ...S.hide].some(id => !RT._tagNames[id])) seenTags(await RT.tags().catch(() => []));
+        const name = id => RT._tagNames[id] || id;
         const dirty = tagSig() !== loadedSig;
         st.style.display = '';
         st.innerHTML = `<span class="uirt-muted" style="font-size:.85em">Теги:</span>` +
@@ -1153,52 +1211,63 @@
         if (k === 'size') { S.grid = !S.grid; drawBar(); render(); return; }
         if (k === 'back') { goBack(); return; }
         if (k === 'pooledit') { RT.openPoolEditor({ artistId: S.artist.id, pool: S.pool, lockArtist: true, onClose: () => load() }); return; }
+        const ext = `/api/external-archives/${encodeURIComponent(S.source)}/`;
+        const whole = async (url, key) => {      // список підключеного архіву: {artists: […]} / {pools: […]}
+          const r = await RT.api(url);
+          if (r && r.error) throw new Error(r.error);
+          return Array.isArray(r) ? r : (r && (r[key] || r.items)) || [];
+        };
         if (k === 'artist') {
-          let list = [];
-          try { list = local ? await RT.artists() : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/artists`); } catch (e) { /* */ }
-          list = (Array.isArray(list) ? list : (list.items || [])).slice().sort((x, y) => String(x.artist_name).localeCompare(String(y.artist_name)));
-          pop(b, `<input class="uirt-input" placeholder="Автор…" style="margin-bottom:6px"><div class="uirt-list"><div class="row" data-a="">Всі автори</div>${local ? '<div class="row" data-a="fav">★ Улюблені автори</div>' : ''}${list.map(a => `<div class="row" data-a="${a.id}" data-n="${esc(a.artist_name)}"><span>${esc(a.artist_name)}</span><b>${a.total_files ?? ''}</b></div>`).join('')}</div>`, (d, close) => {
-            const inp = d.querySelector('input');
-            inp.focus();
-            inp.oninput = () => d.querySelectorAll('[data-n]').forEach(r => r.style.display = r.dataset.n.toLowerCase().includes(inp.value.toLowerCase()) ? '' : 'none');
-            d.querySelectorAll('[data-a]').forEach(r => r.onclick = () => {
-              const id = r.dataset.a;
-              S.artist = !id ? null : id === 'fav' ? { id: 'fav', name: '★ Улюблені' } : { id, name: r.dataset.n };
+          const all = (local ? RT.api('/api/artists/brief') : whole(ext + 'artists', 'artists'))
+            .then(l => { const c = new Intl.Collator(); return l.slice().sort((x, y) => c.compare(x.artist_name, y.artist_name)); });
+          listPop(b, {
+            hint: 'Автор…',
+            head: [['', 'Всі автори']].concat(local ? [['fav', '★ Улюблені автори']] : []),
+            fetch: async (q, off, n) => (await all).filter(x => !q || String(x.artist_name).toLowerCase().includes(q)).slice(off, off + n),
+            row: x => `<span data-no-i18n>${esc(x.artist_name)}</span><b>${x.total_files ?? ''}</b>`,
+            pick: x => {
+              S.artist = x === '' ? null : x === 'fav' ? { id: 'fav', name: '★ Улюблені' } : { id: String(x.id), name: x.artist_name };
               S.pool = '';
-              close(); drawBar(); load();
-            });
+              drawBar(); load();
+            },
           });
         }
         if (k === 'pool') {
-          let rows = [];
-          const qs = S.artist && S.artist.id !== 'fav' ? '?artist_id=' + S.artist.id : '';
-          try { rows = local ? await RT.api('/api/pools' + qs) : await RT.api(`/api/external-archives/${encodeURIComponent(S.source)}/pools${qs}`); } catch (e) { /* */ }
-          rows = Array.isArray(rows) ? rows : (rows.items || []);
-          pop(b, `<input class="uirt-input" placeholder="Пул…" style="margin-bottom:6px"><div class="uirt-list"><div class="row" data-p="">Всі пули</div>${rows.map((r, i) => `<div class="row" data-p="${i}" data-n="${esc(r.name)}"><span>📦 ${esc(r.name)}${S.artist ? '' : ` <span class="uirt-muted">· ${esc(r.artist_name || '')}</span>`}</span><b>${r.cnt || ''}</b></div>`).join('')}</div>`, (d, close) => {
-            const inp = d.querySelector('input');
-            inp.focus();
-            inp.oninput = () => d.querySelectorAll('[data-n]').forEach(r => r.style.display = r.dataset.n.toLowerCase().includes(inp.value.toLowerCase()) ? '' : 'none');
-            d.querySelectorAll('[data-p]').forEach(r => r.onclick = () => {
-              const x = rows[+r.dataset.p];
+          const aid = S.artist && S.artist.id !== 'fav' ? S.artist.id : '';
+          const all = local ? null : whole(ext + 'pools' + (aid ? '?artist_id=' + aid : ''), 'pools');
+          listPop(b, {
+            hint: 'Пул…',
+            head: [['', 'Всі пули']],
+            fetch: async (q, off, n) => all ? (await all).filter(x => !q || String(x.name).toLowerCase().includes(q)).slice(off, off + n)
+              : RT.api(`/api/pools?limit=${n}&offset=${off}&q=${encodeURIComponent(q)}${aid ? '&artist_id=' + aid : ''}`),
+            row: x => `<span data-no-i18n>📦 ${esc(x.name)}${S.artist ? '' : ` <span class="uirt-muted">· ${esc(x.artist_name || '')}</span>`}</span><b>${x.cnt || ''}</b>`,
+            pick: x => {
               S.pool = x ? x.name : '';
               if (x && x.artist_id && !S.artist) S.artist = { id: String(x.artist_id), name: x.artist_name };
-              close(); drawBar(); load();
-            });
+              drawBar(); load();
+            },
           });
         }
         if (k === 'tags') {
-          const tags = await RT.tags().catch(() => []);
-          const name = id => (tags.find(t => t.id === id) || {}).name || id;
+          const name = id => RT._tagNames[id] || id;
+          let my = 0, deb = null;
           const draw = (d, close) => {
             d.innerHTML = `<div class="uirt-muted" style="font-size:.82em;margin-bottom:6px">Клік — показати лише з тегом, ще клік — сховати з тегом, ще — прибрати</div>
               <input class="uirt-input" placeholder="Тег…" style="margin-bottom:6px" value="${esc(d._q || '')}">
               <div class="uirt-chips sel">${S.tags.map(id => `<span class="uirt-chip t-inc" data-t="${id}" title="Є в пошуку">+ ${esc(name(id))}</span>`).join('')}${S.hide.map(id => `<span class="uirt-chip t-exc" data-t="${id}" title="Заборонено">− ${esc(name(id))}</span>`).join('')}</div>
               <div class="uirt-chips all"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="uirt-btn" data-ok>Готово</button><button class="uirt-btn ghost" data-clr>Скинути</button></div>`;
             const inp = d.querySelector('input'), all = d.querySelector('.all');
-            const fill = () => {
-              const q = inp.value.toLowerCase();
-              all.innerHTML = tags.filter(t => !S.tags.includes(t.id) && !S.hide.includes(t.id) && (!q || t.name.toLowerCase().includes(q))).slice(0, 60)
-                .map(t => `<span class="uirt-chip" data-t="${t.id}">${esc(t.name)} <b>${t.usage_count || ''}</b></span>`).join('');
+            const fill = async () => {
+              const g = ++my;
+              if (d._chips) all.innerHTML = d._chips; else all.innerHTML = '<span class="uirt-muted">Завантаження…</span>';
+              bindT();
+              try {
+                const got = await RT.tagSearch(inp.value.trim(), 60 + S.tags.length + S.hide.length);
+                if (g !== my || !d.isConnected) return;
+                const xs = got.filter(t => !S.tags.includes(t.id) && !S.hide.includes(t.id)).slice(0, 60);
+                d._chips = xs.map(t => `<span class="uirt-chip" data-t="${t.id}">${esc(t.name)} <b>${t.usage_count || ''}</b></span>`).join('');
+                all.innerHTML = d._chips || '<span class="uirt-muted">Нічого не знайдено</span>';
+              } catch (e) { if (g === my) all.innerHTML = `<span class="uirt-err">${esc(e.message)}</span>`; }
               bindT();
             };
             const bindT = () => d.querySelectorAll('[data-t]').forEach(c => c.onclick = () => {
@@ -1208,7 +1277,7 @@
               const i2 = d.querySelector('input'); i2.focus(); i2.setSelectionRange(i2.value.length, i2.value.length);
               drawStrip();
             });
-            inp.oninput = fill;
+            inp.oninput = () => { clearTimeout(deb); deb = setTimeout(fill, 150); };
             fill();
             d.querySelector('[data-ok]').onclick = () => { close(); drawBar(); load(); };
             d.querySelector('[data-clr]').onclick = () => { S.tags = []; S.hide = []; close(); drawBar(); load(); };
@@ -1223,15 +1292,15 @@
         grid.innerHTML = ''; more.innerHTML = '<span class="uirt-muted">Завантаження…</span>'; shown = 0;
         const f = p.listen ? (RT.state.filter || {}) : {};
         try {
-          const tagsList = (S.tags.length || S.hide.length || p.tag) ? await RT.tags().catch(() => []) : [];
+          if ([...S.tags, ...S.hide].some(id => !RT._tagNames[id])) seenTags(await RT.tags().catch(() => []));
           const tagIds = [...S.tags], hideIds = [...S.hide];
           if (f.tag_id) tagIds.push(f.tag_id);
           if (p.tag) {
-            const t = tagsList.find(x => x.name.toLowerCase() === p.tag.toLowerCase());
+            const t = await RT.tagByName(p.tag);
             if (!t) throw new Error('Немає тегу «' + p.tag + '»');
             tagIds.push(t.id);
           }
-          const tname = id => (tagsList.find(t => t.id === id) || {}).name;
+          const tname = id => RT._tagNames[id];
           if (S.source === 'combined') {
             const qs = new URLSearchParams();
             tagIds.forEach(t => qs.append('tag_id', t));
@@ -1392,8 +1461,10 @@
         m.id = it.gallery;
         const src = RT.galUrl(it, 'stream');
         stage.innerHTML = m.is_video ? `<video src="${src}" controls autoplay loop style="max-width:100%;max-height:100%"></video>`
-          : m.file_ext === 'swf' ? `<div>🕹 Flash — <a href="${src}" download style="color:#fff">завантажити</a></div>`
+          : m.file_ext === 'swf' ? '<div class="swf" style="width:100%;height:100%"></div>'
           : `<img src="${src}" alt="" style="max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in">`;
+        const swf = stage.querySelector('.swf');
+        if (swf) RT.flash(swf, src);
         const img = stage.querySelector('img');
         if (img) {
           img.style.borderRadius = '8px';

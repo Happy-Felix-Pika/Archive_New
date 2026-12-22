@@ -95,7 +95,23 @@ def _artist_rows(db):
 # Рахується на старті й оновлюється у фоні після змін (core/warmcache.py),
 # тож вкладка «Автори» і вибір автора відкриваються миттєво — з будь-яким
 # фільтром і тегами.
-artists_cache = WarmCache("artists", _artist_rows)
+# persist — після перезапуску (оновлення контейнера) список є одразу: на
+# великому архіві перший підрахунок іде довго, і весь цей час «Всі автори»
+# не відкривались.
+def _pack_artists(d):
+    import base64
+    return {"views": d["views"], "fa": base64.b64encode(d["file_artist"].tobytes()).decode()}
+
+
+def _unpack_artists(d):
+    import base64
+    from array import array
+    fa = array("i")
+    fa.frombytes(base64.b64decode(d["fa"]))
+    return {"views": d["views"], "file_artist": fa}
+
+
+artists_cache = WarmCache("artists", _artist_rows, persist=True, pack=_pack_artists, unpack=_unpack_artists)
 
 
 def _artists_with_tags(tag_ids) -> set:
@@ -155,6 +171,25 @@ def api_artists():
         return jsonify(_with_favorites(rows))
     except Exception as e:
         return jsonify({"error": str(e)}), 503
+
+
+@bp.route("/api/artists/brief")
+@login_required
+def api_artists_brief():
+    """Лише імена й кількість — для вибору автора. Ніколи не чекає на
+    підрахунок: поки його ще нема, імена беруться прямо з таблиці."""
+    data = artists_cache.get(wait=False)
+    db = get_db()
+    try:
+        rows = data["views"]["all"] if data is not None else \
+            qq(db, "SELECT id, folder_name, artist_name, NULL AS total_files FROM artists")
+        from blueprints.gallery import _viewer_visible
+        visible = _viewer_visible()
+        fav = favorite_artist_ids(current_user_id())
+        return jsonify([{"id": r["id"], "artist_name": r["artist_name"], "total_files": r["total_files"],
+                         "is_fav": r["id"] in fav} for r in rows if visible is None or r["folder_name"] in visible])
+    finally:
+        db.close()
 
 
 # ── Автори для підключених архівів ───────────────────────────────────
