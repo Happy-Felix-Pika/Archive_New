@@ -49,13 +49,27 @@ _worker_lock = threading.Lock()
 POLL_SECONDS = 2
 
 
-def register_handler(job_type: str, fn, lane: str | None = None):
+_TITLES: dict[str, str] = {}      # type -> назва для людини
+
+
+def job_title(row: dict) -> str:
+    """Назва задачі для людини: своя (params.what), типу або сам тип."""
+    try:
+        what = json.loads(row.get("params") or "{}").get("what")
+    except (ValueError, AttributeError):
+        what = None
+    return what or _TITLES.get(row["type"]) or row["type"]
+
+
+def register_handler(job_type: str, fn, lane: str | None = None, title: str | None = None):
     """Прив'язати виконавця до типу задачі. Викликається при завантаженні застосунку.
 
     lane — спільна черга для кількох типів, які не можна запускати разом
     (напр. ручний запуск архіватора й нічне авто-оновлення — один процес)."""
     _HANDLERS[job_type] = fn
     _LANES[job_type] = lane or job_type
+    if title:
+        _TITLES[job_type] = title
 
 
 def lane_of(job_type: str) -> str:
@@ -174,9 +188,13 @@ def get_job(job_id: int) -> dict | None:
         db.close()
 
 
-def list_jobs(job_type: str | None = None, limit: int = 50) -> list:
+def list_jobs(job_type: str | None = None, limit: int = 50, active: bool = False) -> list:
+    """active — лише ті, що йдуть або чекають: спершу ті, що йдуть, далі за чергою."""
     db = get_db()
     try:
+        if active:
+            return qq(db, """SELECT * FROM jobs WHERE status IN ('running','pending')
+                             ORDER BY status='running' DESC, id LIMIT %s""", (int(limit),))
         if job_type:
             return qq(db, "SELECT * FROM jobs WHERE type=%s ORDER BY id DESC LIMIT %s",
                       (job_type, int(limit)))

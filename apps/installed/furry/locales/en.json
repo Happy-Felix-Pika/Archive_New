@@ -74,5 +74,7 @@
  "● зупинено · у черзі {0}: {1}": "● stopped · {0} queued: {1}",
  "🕒 у черзі, перед ним ще {0}": "🕒 queued, {0} ahead",
  "Очищення видаляє з бази записи без файлів. Продовжити?": "Cleanup removes database records that have no files. Continue?",
- "Лише для модераторів і адміна": "Moderators and admin only"
+ "Лише для модераторів і адміна": "Moderators and admin only",
+ "Завершується: заміна файлів на сторінки пулів": "Finishing: replacing files with pool pages",
+ "Немає нових рядків уже {0}": "No new lines for {0}"
 }

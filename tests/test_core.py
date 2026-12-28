@@ -132,3 +132,65 @@ def test_saved_artists_survive_restart():
     from apps.installed.furry.backend.artists import _pack_artists, _unpack_artists
     d = {"views": {"all": [{"id": 1}]}, "file_artist": array("i", [0, 5, 7])}
     assert _unpack_artists(json.loads(json.dumps(_pack_artists(d)))) == d
+
+
+def test_queue_says_what_is_running(admin):
+    """Видно, що саме йде і що чекає; скасування звільняє чергу, навіть якщо процес мовчить."""
+    import time
+    runs = [admin.post("/api/run", json={"dry_run": True, "artist": f"queue_{i}"}).json()["job_id"] for i in range(3)]
+    st = admin.get("/api/status").json()
+    names = [(st["current"] or {}).get("what")] + [q["what"] for q in st["queue"]]
+    assert any("queue_2" in (n or "") for n in names), st
+    act = admin.get("/api/jobs?active=1").json()
+    assert act and all(j["status"] in ("running", "pending") and j["title"] for j in act)
+    for r in reversed(runs):
+        admin.post(f"/api/jobs/{r}/cancel")
+    for _ in range(60):
+        st = admin.get("/api/status").json()
+        if not st["running"] and not st["current"] and not st["queue"]:
+            break
+        time.sleep(0.5)
+    assert not st["running"] and st["current"] is None and st["queue"] == []
+
+
+def test_silent_process_stops_on_cancel(monkeypatch):
+    sys.path.insert(0, ROOT)
+    import subprocess, time
+    from apps.installed.furry.backend import runner
+
+    class Job:
+        def cancelled(self):
+            return True
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    t = time.time()
+    runner._watch_cancel(p, Job())
+    assert p.poll() is not None and time.time() - t < 10
+
+
+def test_new_tag_is_found_at_once(admin):
+    admin.get("/api/tags")
+    assert admin.post("/api/tags", json={"name": "brand_new_tag", "category": "general"}).ok
+    assert [t["name"] for t in admin.get("/api/tags?name=brand_new_tag").json()] == ["brand_new_tag"]
+
+
+def test_silent_site_does_not_hang_archiver(monkeypatch):
+    """Сайт прийняв з'єднання й мовчить: запит має здатись, а не чекати вічно."""
+    sys.path.insert(0, ROOT)
+    import socket, time
+    import pytest
+    import requests
+    import furry_archiver as fa
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    monkeypatch.setattr(fa.NetSession, "TIMEOUT", (1, 1))
+    monkeypatch.setattr(fa.NetSession, "RETRY_PAUSE", 0)
+    s = fa.NetSession()
+    s.trust_env = False
+    t = time.time()
+    with pytest.raises(requests.exceptions.RequestException):
+        s.get(f"http://127.0.0.1:{srv.getsockname()[1]}/x")
+    assert time.time() - t < 6
+    srv.close()
+    src = open(os.path.join(ROOT, "furry_archiver.py"), encoding="utf-8").read()
+    assert "= requests.Session()" not in src

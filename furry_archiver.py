@@ -87,6 +87,32 @@ PENDING_DIR = "/data/pending_review" if _os.path.isdir("/data") else "./pending_
 # CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
 
+class NetSession(requests.Session):
+    """
+    Сесія, яка не чекає вічно. У requests за замовчуванням межі часу немає:
+    сайт замовк, не закривши з'єднання, — і весь запуск висів (одного разу —
+    добу), а черга стояла за ним. Тут 10 с на з'єднання й 60 с тиші під час
+    відповіді; великий файл качається скільки треба, аби дані йшли.
+    Обрив читання (GET і пошук Inkbunny) — ще одна спроба.
+    """
+    TIMEOUT = (10, 60)
+    RETRY_PAUSE = 3
+
+    def request(self, method, url, **kw):
+        if kw.get('timeout') is None:
+            kw['timeout'] = self.TIMEOUT
+        again = method.upper() == 'GET' or '_search.php' in url or '_submissions.php' in url
+        try:
+            return super().request(method, url, **kw)
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as e:
+            if not again:
+                raise
+            print(f"    ⚠ {url.split('/')[2]} не відповідає ({type(e).__name__}) — пробую ще раз")
+            time.sleep(self.RETRY_PAUSE)
+            return super().request(method, url, **kw)
+
+
 class Config:
     """
     Конфіг архиватора. Все — і 'database', і 'local'/'e621'/'inkbunny'/
@@ -1159,7 +1185,7 @@ def e621_norm_post(p: dict) -> dict:
 class E621Downloader:
     def __init__(self, config: Config, username_override: str | None = None, api_key_override: str | None = None):
         self.config = config
-        self.session = requests.Session()
+        self.session = NetSession()
         self.session.headers['User-Agent'] = E621_USER_AGENT
         self.last_request = 0
         self._pool_name_cache = {}
@@ -1507,7 +1533,7 @@ class E621Downloader:
 class InkbunnyDownloader:
     def __init__(self, config: Config, username_override: str | None = None, password_override: str | None = None):
         self.config = config
-        self.session = requests.Session()
+        self.session = NetSession()
         self.session.headers.update({
             "User-Agent": INKBUNNY_USER_AGENT,
             "Referer":    INKBUNNY_REFERER,
