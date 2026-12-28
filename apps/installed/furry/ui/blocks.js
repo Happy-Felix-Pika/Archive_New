@@ -145,13 +145,30 @@
           ${p.artistField ? `<input class="uirt-input" data-artist placeholder="${adm ? 'Лише цей автор (порожньо — усі)' : 'Автор (обов’язково)'}" style="width:240px">` : ''}
           ${B.map(b => `<button class="uirt-btn ${b[1] === 'run' ? '' : 'ghost'}" data-b="${b[1]}">${b[2]}</button>`).join('')}
           <button class="uirt-btn ghost" data-stop>■ Зупинити</button><span class="st uirt-muted"></span></div>
+        <div class="now"></div>
         ${p.log ? `<pre class="lg" style="margin:0;height:${+p.logHeight || 360}px;overflow:auto;background:#0008;color:#cfd3dc;border-radius:var(--u-radius);padding:10px;font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap"></pre>` : ''}`;
-      const st = el.querySelector('.st'), lg = el.querySelector('.lg');
+      const st = el.querySelector('.st'), lg = el.querySelector('.lg'), now = el.querySelector('.now');
+      now.onclick = async e => {
+        const b = e.target.closest('[data-x]');
+        if (!b) return;
+        b.disabled = true;
+        try { await RT.api(`/api/jobs/${b.dataset.x}/cancel`, { method: 'POST' }); } catch (x) { RT.toast(x.message, true); }
+        setTimeout(status, 400);
+      };
       const status = async () => {
         try {
           const s = await RT.api('/api/status');
-          const q = s.queue || [];
-          st.textContent = (s.running ? '⏳ працює' : '● зупинено') + (q.length ? ` · у черзі ${q.length}: ` + q.map(x => x.what).join(', ') : '');
+          const q = s.queue || [], c = s.current;
+          st.textContent = s.running || c ? '⏳ працює' : '● зупинено';
+          // що саме йде, скільки вже, останній рядок; далі — черга, кожну можна прибрати
+          const ago = n => n < 60 ? n + ' с' : n < 3600 ? Math.floor(n / 60) + ' хв' : Math.floor(n / 3600) + ' год ' + Math.floor(n % 3600 / 60) + ' хв';
+          const x = id => `<button class="uirt-btn ghost" data-x="${id}" title="Скасувати" style="padding:2px 9px;margin-left:auto">✕</button>`;
+          const html = (c ? `<div class="uirt-card" style="padding:9px 12px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center">
+                <b>⏳ ${esc(c.what)}</b><span class="uirt-muted">${ago(c.seconds)}</span>${c.phase === 'after' ? '' : x(c.id)}</div>
+              <div class="uirt-muted" style="font-size:.85em;margin-top:3px;overflow-wrap:anywhere">${c.phase === 'after' ? 'Завершується: заміна файлів на сторінки пулів' : esc(c.message || '')}</div>
+              ${c.phase !== 'after' && c.silent > 120 ? `<div style="font-size:.85em;margin-top:3px;color:#e0a030">Немає нових рядків уже ${ago(c.silent)}</div>` : ''}</div>` : '') +
+            q.map((r, i) => `<div class="uirt-card" style="padding:6px 12px;margin-bottom:6px;display:flex;gap:8px;align-items:center"><span class="uirt-muted">🕒 ${i + 1}.</span><span>${esc(r.what)}</span>${x(r.id)}</div>`).join('');
+          if (now._h !== html) { now._h = html; now.innerHTML = html; }
         } catch (e) { st.textContent = ''; }
       };
       el.querySelectorAll('[data-b]').forEach(btn => btn.onclick = async () => {

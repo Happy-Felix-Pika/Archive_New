@@ -3232,7 +3232,7 @@ async function _runningJob() {
   if (Date.now() - _jobPollAt < 2500) return _jobLast;      // не частіше, ніж раз на ~3 с
   _jobPollAt = Date.now();
   try {
-    const rows = await fetch(`${API}/api/jobs?limit=5`).then(r => r.ok ? r.json() : []);
+    const rows = await fetch(`${API}/api/jobs?limit=5&active=1`).then(r => r.ok ? r.json() : []);
     _jobLast = (Array.isArray(rows) ? rows : []).find(j => j.status === 'running' || j.status === 'pending') || null;
   } catch { _jobLast = null; }
   return _jobLast;
@@ -3260,8 +3260,12 @@ async function updateStatus() {
     const busy = s.running || !!job;
     if (dot) { dot.style.background = busy ? 'var(--green)' : 'var(--muted)';
                dot.style.boxShadow  = busy ? '0 0 6px var(--green)' : 'none'; }
-    if (lbl) lbl.textContent = s.running ? `Запущено (PID ${s.pid})`
-      : job ? `${_jobTitle(job.type)} — ${job.progress || 0}%` : 'Зупинено';
+    const waits = (s.queue || []).length;
+    if (lbl) {
+      lbl.textContent = (s.current ? `⏳ ${s.current.what}` : s.running ? `Запущено (PID ${s.pid})`
+        : job ? `${_JOB_TITLES[job.type] || '⏳ ' + (job.title || job.type)} — ${job.progress || 0}%` : 'Зупинено') + (waits ? ` · у черзі ${waits}` : '');
+      lbl.title = [s.current && s.current.message, ...(s.queue || []).map((x, i) => `🕒 ${i + 1}. ${x.what}`)].filter(Boolean).join('\n');
+    }
     ['btn-run','btn-dry','btn-sync','btn-migrate-tags','btn-cleanup'].forEach(id => {
       const b = document.getElementById(id); if (b) b.disabled = s.running;
     });

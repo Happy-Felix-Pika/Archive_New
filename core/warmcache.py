@@ -167,7 +167,9 @@ class WarmCache:
             pass
         while True:
             active = time.monotonic() - self._last_get < _ACTIVE_FOR
-            woke = self._wake.wait(self.interval if active else _IDLE_INTERVAL)
+            # Важкий підрахунок — рідше: теги на великому архіві рахуються хвилини,
+            # і кожні 10 хв наново — це третина часу диска, забрана в архіватора.
+            woke = self._wake.wait(max(self.interval if active else _IDLE_INTERVAL, self.cost * 12))
             if woke:
                 time.sleep(0.5)          # пачка змін підряд — один перерахунок
                 self._wake.clear()
@@ -177,7 +179,7 @@ class WarmCache:
                 # хвилину): рахуємо не частіше ніж раз на _MIN_GAP секунд.
                 # Зміни за цей час лише ставлять позначку, а останній
                 # перерахунок після паузи все одно відбудеться.
-                wait = max(_MIN_GAP, self.cost * 5) - (time.monotonic() - self._last_done)
+                wait = max(_MIN_GAP, self.cost * (5 if self.cost < 30 else 12)) - (time.monotonic() - self._last_done)
                 if wait > 0:
                     time.sleep(wait)
                     self._wake.clear()

@@ -50,6 +50,22 @@ def sort_by_usage(tags):
                   key=lambda t: (-t["usage_count"], t["name"]))
 
 
+def _with_new(data):
+    """Готовий список + теги, створені після підрахунку (він може бути давнім):
+    новий тег має знаходитись одразу. Запит — лише по хвосту первинного ключа."""
+    if _top["src"] is not data:
+        _top.update(id=max((t["id"] for t in data), default=0), src=data)
+    db = get_db()
+    try:
+        new = qq(db, "SELECT id, name, category FROM tags WHERE id > %s ORDER BY id LIMIT 5000", (_top["id"],))
+    finally:
+        db.close()
+    return data + [{**t, "usage_count": 0} for t in new] if new else data
+
+
+_top = {"src": None, "id": 0}
+
+
 def _invalidate_tags_cache():
     tags_cache.invalidate()
 
@@ -72,6 +88,7 @@ def api_tags_list():
     data = tags_cache.get(wait=False)
     if data is None:
         return jsonify({"loading": True}), 202
+    data = _with_new(data)
     # ?q= &limit= &offset= — частинами (десятки тисяч тегів — мегабайти);
     # ?name= — один тег за точною назвою
     name = (flask_request.args.get("name") or "").strip().lower()

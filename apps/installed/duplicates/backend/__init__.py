@@ -79,9 +79,9 @@ def register(core):
     duplicates.register_undo()       # журнал модераторів: як відміняти рішення в черзі
     core.api.add_routes(duplicates.bp, at_root=True)
     # Довгий пошук по всьому архіву — фонова задача ядра
-    core.jobs.register("scan-all", duplicates._scan_whole_archive)
-    core.jobs.register("dup-auto-resolve", duplicates._auto_resolve)
-    core.jobs.register("approve-all", duplicates._approve_all)
+    core.jobs.register("scan-all", duplicates._scan_whole_archive, title="пошук дублікатів у всьому архіві")
+    core.jobs.register("dup-auto-resolve", duplicates._auto_resolve, title="розбір дублікатів")
+    core.jobs.register("approve-all", duplicates._approve_all, title="збереження черги «На перевірку»")
     core.events.add_filter("file.trash", _snapshot_for_trash)
     core.events.add_filter("file.meta", duplicates._file_meta_alts)
     core.events.add_filter("stats.overview", _overview_stats)

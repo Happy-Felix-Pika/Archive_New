@@ -52,6 +52,9 @@ def _auto_update_scheduler_loop():
         time.sleep((next_run - now).total_seconds())
         # Щось уже йде — не пропускаємо, а стаємо в чергу після нього
         try:
+            if any(j["type"] == "furry.auto-update" for j in list_jobs(limit=200, active=True)):
+                _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ⏰ Авто-оновлення пропущено: попереднє ще йде або чекає")
+                continue
             job_id = create_job("furry.auto-update", {"flags": ["--user-id", "1", "--auto-update"]})
             ahead = queue_position(job_id)
             _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ⏰ Щоденне авто-оновлення"
@@ -62,6 +65,32 @@ def _auto_update_scheduler_loop():
 
 ARCHIVER_LANE = "furry.archiver"
 _current_job = {"id": None}
+# Що саме зараз іде — щоб інтерфейс показував назву, час і останній рядок
+_now = {"what": None, "phase": None, "started": 0.0, "last_line": "", "last_at": 0.0}
+
+
+def _what_of(params, job_type=""):
+    params = params or {}
+    return params.get("what") or ("щоденне авто-оновлення" if "--auto-update" in (params.get("flags") or [])
+                                  or job_type == "furry.auto-update" else "запуск архіватора")
+
+
+def _watch_cancel(proc, job):
+    """Скасували задачу — зупиняємо процес одразу. Раніше скасування помічалось
+    лише з наступним рядком журналу: мовчазний процес далі займав чергу."""
+    while proc.poll() is None:
+        try:
+            if job.cancelled():
+                _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ⊘ Скасовано — зупиняю")
+                proc.terminate()
+                try:
+                    proc.wait(15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                return
+        except Exception:
+            pass                    # база на мить недоступна — спитаємо ще раз
+        time.sleep(1.5)
 
 
 def _run_archiver_job(job, params):
@@ -83,6 +112,8 @@ def _run_archiver_job(job, params):
         )
         _active_process = proc
         _current_job["id"] = job.id
+        _now.update(what=_what_of(params, job.type), phase="run", started=time.time(), last_line="", last_at=time.time())
+    threading.Thread(target=_watch_cancel, args=(proc, job), daemon=True).start()
     update_progress(job.id, message=f"Запущено (pid {proc.pid})")
     _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ▶ {params.get('what') or 'Архіватор'}: старт")
     entry = params.get("modlog_entry")
@@ -124,12 +155,10 @@ def _stream_process(proc, job=None, own_job=True):
         stripped = line.rstrip()
         if stripped:
             last_line = stripped
+            _now.update(last_line=stripped[:300], last_at=time.time())
             _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] {stripped}")
             if job_id:
                 update_progress(job_id, message=stripped)
-        if job is not None and hasattr(job, "cancelled") and job.cancelled() and proc.poll() is None:
-            _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ⊘ Скасовано — зупиняю")
-            proc.terminate()
     proc.wait()
     _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ── Завершено (код {proc.returncode}) ──")
     # запуск модератора: час кінця — щоб відміна знала, що саме він скачав
@@ -153,7 +182,7 @@ def _stream_process(proc, job=None, own_job=True):
             fail_job(job_id, f"Архіватор завершився з кодом {proc.returncode}. {last_line[:300]}")
     with _process_lock:
         _active_process = None
-        _current_job["id"] = None
+        _now.update(phase="after", last_line="", last_at=time.time())
     # Інші застосунки можуть доробити своє по завершенні (дублікати:
     # автоматична заміна файлів, які поступились сторінці pool).
     try:
@@ -161,6 +190,9 @@ def _stream_process(proc, job=None, own_job=True):
         events.emit("furry.archiver.finished", {"returncode": proc.returncode, "job_id": job_id})
     except Exception as e:
         _push_log(f"[{datetime.now().strftime('%H:%M:%S')}] ⚠ Обробка після архіватора: {e}")
+    finally:
+        _current_job["id"] = None
+        _now.update(what=None, phase=None)
     return proc.returncode, last_line
 
 # Що модератор може запускати: лише одного автора — скачати, знайти його
@@ -244,19 +276,26 @@ def api_status():
     try:
         from core.db import get_db, qq
         db = get_db()
-        queued = qq(db, """SELECT id, params, created_at FROM jobs WHERE status='pending'
+        queued = qq(db, """SELECT id, type, params, created_at FROM jobs WHERE status='pending'
                            AND type IN ('furry.run','furry.auto-update') ORDER BY id""")
         db.close()
         for r in queued:
             try:
-                r["what"] = json.loads(r.pop("params") or "{}").get("what") or "авто-оновлення"
+                r["what"] = _what_of(json.loads(r.pop("params") or "{}"), r.pop("type"))
             except ValueError:
                 r["what"] = "запуск"
             if r.get("created_at"):
                 r["created_at"] = r["created_at"].isoformat()
     except Exception:
         pass
-    return jsonify({"running": running, "pid": pid, "storage_mode": get_storage_mode(),
+    # current — що саме йде. phase "after": процес уже скінчився, триває заміна
+    # файлів на сторінки пулів — черга ще зайнята, хоч архіватор і «зупинено»
+    cur, now = None, time.time()
+    if _now["what"]:
+        cur = {"id": _current_job["id"], "what": _now["what"], "phase": _now["phase"],
+               "seconds": int(now - _now["started"]), "silent": int(now - _now["last_at"]),
+               "message": _now["last_line"]}
+    return jsonify({"running": running, "pid": pid, "current": cur, "storage_mode": get_storage_mode(),
                     "queue": queued, "current_job": _current_job["id"]})
 
 @bp.route("/api/logs/clear", methods=["POST"])
@@ -287,5 +326,5 @@ def api_logs_stream():
 
 
 # Ручний запуск і нічне авто-оновлення — одна смуга черги: архіватор іде по одному
-register_handler("furry.run", _run_archiver_job, lane=ARCHIVER_LANE)
-register_handler("furry.auto-update", _run_archiver_job, lane=ARCHIVER_LANE)
+register_handler("furry.run", _run_archiver_job, lane=ARCHIVER_LANE, title="запуск архіватора")
+register_handler("furry.auto-update", _run_archiver_job, lane=ARCHIVER_LANE, title="щоденне авто-оновлення")
